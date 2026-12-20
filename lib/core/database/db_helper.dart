@@ -7,11 +7,9 @@ import '../../data/models/book_model.dart';
 import '../../data/models/rating_model.dart';
 import '../../data/models/audio_episode_model.dart';
 
-
 class DBHelper {
   static Database? _database;
   static const String _dbName = 'shahid_library.db';
-  static const int _dbVersion = 7;
   static const int _dbVersion = 9;
 
   // ==================== راه‌اندازی ====================
@@ -298,6 +296,7 @@ class DBHelper {
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_rating_user_book_unique ON ratings(book_id, user_name)'
       );
     }
+
     if (oldVersion < 8) {
       await db.execute('''
         CREATE TABLE IF NOT EXISTS audio_episodes (
@@ -407,7 +406,6 @@ class DBHelper {
 
   static Future<List<BookModel>> getAllBooks() async {
     final db = await database;
-    final maps = await db.query('books', orderBy: 'title ASC');
     final maps = await db.query('books', where: "type != 'video'", orderBy: 'title ASC');
     return maps.map((e) => BookModel.fromMap(e)).toList();
   }
@@ -427,7 +425,6 @@ class DBHelper {
     final db = await database;
     final maps = await db.query(
       'books',
-      where: 'is_downloaded = 1',
       where: "is_downloaded = 1 AND type != 'video'",
       orderBy: 'downloaded_at DESC',
     );
@@ -500,6 +497,7 @@ class DBHelper {
     final db = await database;
     await db.delete('books');
   }
+
   // ==================== قسمت‌های کتاب صوتی ====================
 
   static Future<void> cacheAudioEpisodes(List<AudioEpisode> episodes) async {
@@ -578,6 +576,7 @@ class DBHelper {
       whereArgs: [localBookId],
     );
   }
+
   // ==================== کتاب‌های انگلیسی ====================
 
   /// دریافت کتاب‌های انگلیسی (با فیلتر اختیاری سطح)

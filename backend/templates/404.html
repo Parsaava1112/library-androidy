@@ -1,0 +1,376 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>صفحه پیدا نشد | کتابخانه شهید بهشتی</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="icon" href="/static/images/favicon.png" type="image/png" sizes="48x48">
+
+    <style>
+        :root {
+            --primary: #7c5cff;
+            --secondary: #20d6c7;
+            --dark: #080d1c;
+            --text: #f4f5ff;
+            --muted: #a7aec5;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            font-family: Vazirmatn, sans-serif;
+            color: var(--text);
+            background:
+                radial-gradient(ellipse at 15% 15%, rgba(124, 92, 255, .18), transparent 40%),
+                radial-gradient(ellipse at 85% 80%, rgba(32, 214, 199, .12), transparent 40%),
+                var(--dark);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            padding: 24px;
+            position: relative;
+        }
+
+        /* Background decoration */
+        .background-grid {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            opacity: .16;
+            background-image:
+                linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+            background-size: 48px 48px;
+            mask-image: linear-gradient(to bottom, black, transparent 90%);
+        }
+
+        .bg-blobs {
+            position: fixed;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .blob {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(2px);
+            animation: float 12s ease-in-out infinite;
+        }
+
+        .blob-1 {
+            width: 340px;
+            height: 340px;
+            top: -140px;
+            right: -100px;
+            background: radial-gradient(circle, rgba(124,92,255,.22), transparent 70%);
+        }
+
+        .blob-2 {
+            width: 420px;
+            height: 420px;
+            bottom: -190px;
+            left: -130px;
+            background: radial-gradient(circle, rgba(32,214,199,.17), transparent 70%);
+            animation-delay: -5s;
+        }
+
+        .blob-3 {
+            width: 180px;
+            height: 180px;
+            top: 55%;
+            right: 8%;
+            background: radial-gradient(circle, rgba(124,92,255,.12), transparent 70%);
+            animation-delay: -3s;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(25px, -30px) scale(1.08); }
+        }
+
+        /* Main card */
+        .error-page {
+            width: 100%;
+            max-width: 650px;
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            padding: 62px 42px 46px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 32px;
+            background: linear-gradient(
+                145deg,
+                rgba(255,255,255,.085),
+                rgba(255,255,255,.025)
+            );
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            box-shadow:
+                0 30px 100px rgba(0,0,0,.4),
+                inset 0 1px 0 rgba(255,255,255,.09);
+            animation: appear .8s cubic-bezier(.2,.8,.2,1) both;
+        }
+
+        @keyframes appear {
+            from {
+                opacity: 0;
+                transform: translateY(35px) scale(.96);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        /* Decorative icon */
+        .error-icon {
+            width: 76px;
+            height: 76px;
+            margin: 0 auto 26px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 24px;
+            color: #c9bdff;
+            font-size: 35px;
+            background: linear-gradient(145deg, rgba(124,92,255,.24), rgba(32,214,199,.12));
+            border: 1px solid rgba(255,255,255,.12);
+            box-shadow: 0 12px 35px rgba(124,92,255,.15);
+            animation: iconFloat 4s ease-in-out infinite;
+        }
+
+        @keyframes iconFloat {
+            0%, 100% { transform: translateY(0) rotate(-4deg); }
+            50% { transform: translateY(-8px) rotate(4deg); }
+        }
+
+        .error-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 15px;
+            margin-bottom: 18px;
+            color: #bdb0ff;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: .5px;
+            border: 1px solid rgba(124,92,255,.25);
+            background: rgba(124,92,255,.10);
+            border-radius: 50px;
+        }
+
+        .error-label::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--primary);
+            box-shadow: 0 0 12px var(--primary);
+        }
+
+        h1 {
+            font-size: clamp(100px, 22vw, 160px);
+            line-height: 1;
+            font-weight: 900;
+            letter-spacing: -8px;
+            margin: 0 0 20px;
+            background: linear-gradient(
+                135deg,
+                #ffffff 15%,
+                #b9aaff 48%,
+                #58e8dc 100%
+            );
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(0 12px 30px rgba(124,92,255,.18));
+            user-select: none;
+        }
+
+        .error-page h2 {
+            font-size: clamp(20px, 4vw, 27px);
+            font-weight: 800;
+            margin-bottom: 13px;
+            color: #fff;
+        }
+
+        .error-page > p {
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 2.2;
+        }
+
+        .error-page .muted {
+            margin-top: 4px;
+            font-size: 12px;
+            color: #78839f;
+        }
+
+        /* Divider */
+        .separator {
+            width: 70px;
+            height: 3px;
+            margin: 28px auto;
+            border-radius: 10px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+            opacity: .85;
+        }
+
+        /* Action button */
+        .btn-ghost {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            min-height: 54px;
+            margin-top: 30px;
+            padding: 0 30px;
+            color: #fff;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 800;
+            text-decoration: none;
+            border: 1px solid rgba(255,255,255,.15);
+            border-radius: 16px;
+            background: linear-gradient(110deg, #7655f6, #5d70ed);
+            box-shadow: 0 12px 30px rgba(111,86,245,.28);
+            transition: transform .25s ease, box-shadow .25s ease, filter .25s ease;
+        }
+
+        .btn-ghost:hover {
+            transform: translateY(-4px);
+            filter: brightness(1.12);
+            box-shadow: 0 18px 40px rgba(111,86,245,.4);
+        }
+
+        .btn-ghost:active {
+            transform: translateY(-1px);
+        }
+
+        .btn-ghost .arrow {
+            font-size: 19px;
+            transition: transform .25s ease;
+        }
+
+        .btn-ghost:hover .arrow {
+            transform: translateX(-5px);
+        }
+
+        /* Footer */
+        .error-footer {
+            margin-top: 38px;
+            padding-top: 20px;
+            border-top: 1px solid rgba(255,255,255,.08);
+            color: #68738d;
+            font-size: 11px;
+        }
+
+        .error-footer strong {
+            color: #aeb7d0;
+            font-weight: 700;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            body {
+                padding: 16px;
+            }
+
+            .error-page {
+                padding: 45px 22px 30px;
+                border-radius: 25px;
+            }
+
+            h1 {
+                letter-spacing: -5px;
+            }
+
+            .error-icon {
+                width: 65px;
+                height: 65px;
+                font-size: 29px;
+                border-radius: 20px;
+            }
+
+            .btn-ghost {
+                width: 100%;
+                padding: 0 18px;
+            }
+
+            .error-footer {
+                margin-top: 30px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: .01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: .01ms !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="background-grid"></div>
+
+    <div class="bg-blobs" aria-hidden="true">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <main class="error-page">
+
+        <div class="error-icon" aria-hidden="true">⌕</div>
+
+        <div class="error-label">خطای ۴۰۴ · NOT FOUND</div>
+
+        <h1>۴۰۴</h1>
+
+        <h2>اوه! این صفحه در قفسه‌ها نیست.</h2>
+
+        <p>
+            متأسفانه صفحه یا فایل مورد نظر شما پیدا نشد.
+            <br>
+            شاید نشانی اشتباه باشد یا این صفحه جابه‌جا شده باشد.
+        </p>
+
+        <p class="muted">
+            اگر به دنبال فایل اپلیکیشن هستید، ممکن است هنوز روی سرور قرار نگرفته باشد.
+        </p>
+
+        <div class="separator"></div>
+
+        <a href="{{ url_for('index') }}" class="btn-ghost">
+            <span>بازگشت به صفحه اصلی</span>
+            <span class="arrow" aria-hidden="true">←</span>
+        </a>
+
+        <footer class="error-footer">
+            <strong>کتابخانه شهید بهشتی</strong>
+            <span> · </span>
+            سامانه هوشمند مدیریت کتابخانه
+        </footer>
+
+    </main>
+
+</body>
+</html>

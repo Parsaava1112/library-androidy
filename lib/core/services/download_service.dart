@@ -20,6 +20,7 @@ class DownloadService {
 
   double? progressFor(int bookId) => _progress[bookId];
   bool isDownloading(int bookId) => _downloading[bookId] == true;
+
   double episodeProgress(int episodeId) => _episodeProgress[episodeId] ?? 0;
   bool isEpisodeDownloading(int episodeId) =>
       _episodeDownloading[episodeId] == true;
@@ -109,6 +110,7 @@ class DownloadService {
       return false;
     }
   }
+
   /// ساخت URL کامل و صحیح
   String _buildFullUrl(String fileUrl, {String? baseUrl}) {
     final trimmedUrl = fileUrl.trim();
@@ -212,7 +214,6 @@ class DownloadService {
           'User-Agent': 'ShahidLibrary/1.0',
         },
         followRedirects: true,
-        validateStatus: (status) => status != null && status < 500,
       ));
 
       debugPrint('📡 Starting download...');
@@ -335,8 +336,6 @@ class DownloadService {
         return 'books';
       case 'audio':
         return 'audio';
-      case 'video':
-        return 'video';
       default:
         return 'other';
     }
@@ -348,8 +347,6 @@ class DownloadService {
         return 'pdf';
       case 'audio':
         return 'mp3';
-      case 'video':
-        return 'mp4';
       default:
         return 'dat';
     }

@@ -40,7 +40,6 @@ class AnimatedBookCard extends StatelessWidget {
                         ? Icons.picture_as_pdf
                         : book.type == 'audio'
                             ? Icons.headphones
-                            : Icons.videocam,
                             : Icons.book_rounded,
                     size: 40,
                     color: theme.colorScheme.primary,

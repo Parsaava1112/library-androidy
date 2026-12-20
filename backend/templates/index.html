@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#070b1a" />
+<title>{{ app.name }} | دانلود اپلیکیشن</title>
+<meta name="description" content="{{ app.description }}" />
+
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" />
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+<link rel="icon" href="{{ url_for('static', filename='images/favicon.png') }}" type="image/png" sizes="48x48">
+</head>
+<body>
+
+<div class="bg-blobs" aria-hidden="true">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <div class="grid-overlay"></div>
+</div>
+
+<header class="navbar">
+  <div class="container nav-inner">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <strong>کتابخانه مدرسه</strong>
+        <span>شهید بهشتی · ناحیه ۲ شهرری</span>
+      </div>
+    </div>
+    <nav class="nav-links">
+      <a href="#features">امکانات</a>
+      <a href="#install">راهنمای نصب</a>
+      <a href="#download" class="nav-cta">دانلود</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero" id="download">
+    <div class="container hero-grid">
+
+      <div class="hero-content">
+        <span class="badge reveal">
+          <span class="dot" aria-hidden="true"></span> نسخه {{ app.version }} منتشر شد
+        </span>
+
+        <h1 class="hero-title reveal">
+          کتابخانه <span class="grad">مدرسه استعدادهای درخشان</span> شهید بهشتی
+        </h1>
+
+        <p class="hero-sub reveal">{{ app.school }}</p>
+
+        <p class="hero-desc reveal">{{ app.description }}</p>
+
+        <div class="hero-actions reveal">
+          {% if available %}
+          <a href="{{ url_for('download_apk') }}" class="btn-download" id="downloadBtn">
+            <span class="btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+            </span>
+            <span class="btn-text">
+              <strong>دانلود اپلیکیشن</strong>
+              <small>حجم فایل: {{ size|default('—') }}</small>
+            </span>
+            <span class="btn-shine" aria-hidden="true"></span>
+          </a>
+          {% else %}
+          <div class="btn-download disabled" aria-disabled="true">
+            <span class="btn-icon" aria-hidden="true">⏳</span>
+            <span class="btn-text">
+              <strong>در حال آماده‌سازی</strong>
+              <small>فایل به‌زودی قرار می‌گیرد</small>
+            </span>
+          </div>
+          {% endif %}
+
+          <a href="#features" class="btn-ghost">مشاهده امکانات</a>
+        </div>
+
+        <div class="stats reveal">
+          <div class="stat">
+            <span class="stat-value" data-count="{{ downloads|default(0) }}">۰</span>
+            <span class="stat-label">دانلود</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">{{ app.version }}</span>
+            <span class="stat-label">نسخه</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">{{ size|default('—') }}</span>
+            <span class="stat-label">حجم</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-visual reveal">
+        <div class="phone">
+          <div class="phone-screen">
+            <img
+              src="{{ url_for('static', filename='images/screenshot.png') }}"
+              alt="نمای اپلیکیشن کتابخانه"
+              class="screenshot"
+              decoding="async"
+              onerror="this.style.display='none'; var p=this.closest('.phone-screen'); if(p){p.classList.add('no-shot');}"
+            />
+            <div class="screen-fallback">
+              <img
+                src="{{ url_for('static', filename='images/app-icon.png') }}"
+                alt="آیکون اپلیکیشن"
+                decoding="async"
+                onerror="this.style.display='none'; var n=this.nextElementSibling; if(n){n.style.display='flex';}"
+              />
+              <div class="icon-fallback" aria-hidden="true">📚</div>
+              <p>کتابخانه شهید بهشتی</p>
+            </div>
+          </div>
+        </div>
+        <div class="float-card float-1">
+          <span aria-hidden="true">📖</span> جستجوی سریع کتاب
+        </div>
+        <div class="float-card float-2">
+          <span aria-hidden="true">🔔</span> کتاب‌های کاربردی
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section-head reveal">
+        <h2>امکانات اپلیکیشن</h2>
+        <p>هر چیزی که برای استفاده از کتابخانه شهید بهشتی لازم دارید</p>
+      </div>
+
+      <div class="features">
+        <article class="feature-card reveal">
+          <div class="f-icon" aria-hidden="true">🔍</div>
+          <h3>جستجوی هوشمند کتاب</h3>
+          <p>با تایپ نام کتاب یا نویسنده، در کمترین زمان کتاب موردنظر خود را پیدا کنید.</p>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="f-icon" aria-hidden="true">📚</div>
+          <h3>دسترسی به چندین هزار کتاب دیجیتال</h3>
+          <p>کتاب‌های دیجیتال، کتاب‌های صوتی چندقسمتی و کتاب‌های انگلیسی.</p>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="f-icon" aria-hidden="true">📶</div>
+          <h3>حالت آفلاین</h3>
+          <p>لیست کتاب‌ها را یک‌بار دریافت کنید و حتی بدون اینترنت هم به آن دسترسی داشته باشید.</p>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="f-icon" aria-hidden="true">🎨</div>
+          <h3>رابط کاربری حرفه‌ای</h3>
+          <p>طراحی فارسی، راست‌چین و کاملاً مناسب برای دانش‌آموزان متوسطه اول.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="install">
+    <div class="container">
+      <div class="section-head reveal">
+        <h2>راهنمای نصب</h2>
+        <p>در سه مرحله ساده اپلیکیشن را نصب کنید</p>
+      </div>
+
+      <div class="steps">
+        <div class="step reveal">
+          <div class="step-num">۱</div>
+          <h4>دانلود فایل</h4>
+          <p>روی دکمه «دانلود اپلیکیشن» بزنید و فایل APK را دریافت کنید.</p>
+        </div>
+        <div class="step reveal">
+          <div class="step-num">۲</div>
+          <h4>اجازه نصب</h4>
+          <p>در تنظیمات گوشی، اجازه نصب از منابع نامشخص را برای مرورگر فعال کنید.</p>
+        </div>
+        <div class="step reveal">
+          <div class="step-num">۳</div>
+          <h4>نصب و اجرا</h4>
+          <p>فایل دانلودشده را باز کنید، نصب را تأیید کنید و وارد اپلیکیشن شوید.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta-section">
+    <div class="container">
+      <div class="cta-box reveal">
+        <h2>همین حالا اپلیکیشن را دریافت کنید</h2>
+        <p>دسترسی آسان به کتابخانه مدرسه، همه‌جا و همه‌وقت</p>
+        {% if available %}
+        <a href="{{ url_for('download_apk') }}" class="btn-download center" id="downloadBtn2">
+          <span class="btn-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </span>
+          <span class="btn-text">
+            <strong>دانلود اپلیکیشن</strong>
+            <small>حجم فایل: {{ size|default('—') }}</small>
+          </span>
+          <span class="btn-shine" aria-hidden="true"></span>
+        </a>
+        {% else %}
+        <div class="btn-download center disabled" aria-disabled="true">
+          <span class="btn-icon" aria-hidden="true">⏳</span>
+          <span class="btn-text">
+            <strong>در حال آماده‌سازی</strong>
+            <small>فایل به‌زودی قرار می‌گیرد</small>
+          </span>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <div class="brand-icon small" aria-hidden="true">📚</div>
+      <div>
+        <strong>کتابخانه مدرسه استعدادهای درخشان شهید بهشتی</strong>
+        <p>ناحیه ۲ شهرری — متوسطه اول</p>
+      </div>
+    </div>
+    <p class="copyright">
+      © <span id="year"></span> تمام حقوق برای مدرسه شهید بهشتی ناحیه ۲ شهرری محفوظ است.
+    </p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast-icon" aria-hidden="true">⬇️</span>
+  <span class="toast-msg">دانلود اپلیکیشن آغاز شد…</span>
+</div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script>
+  (function () {
+    var y = document.getElementById('year');
+    if (y && !y.textContent.trim()) {
+      y.textContent = new Date().getFullYear();
+    }
+  })();
+</script>
+</body>
+</html>

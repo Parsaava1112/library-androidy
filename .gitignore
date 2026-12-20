@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Runtime secrets and environment configuration
+**/.env
+!**/.env.example

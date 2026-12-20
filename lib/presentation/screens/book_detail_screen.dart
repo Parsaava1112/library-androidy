@@ -11,8 +11,6 @@ import '../../services/api_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/rating_widget.dart';
 import 'pdf_reader_screen.dart';
-import 'audio_player_screen.dart';
-import 'video_player_screen.dart';
 import 'audio_book_screen.dart';
 import 'ai_assistant_screen.dart';
 import 'summary_pdf_screen.dart';
@@ -156,10 +154,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     Widget screen;
     switch (_book.type) {
       case 'audio':
-        screen = AudioPlayerScreen(book: _book);
-        break;
-      case 'video':
-        screen = VideoPlayerScreen(book: _book);
         screen = AudioBookScreen(book: _book);
         break;
       default:
@@ -317,7 +311,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               ? Icons.picture_as_pdf_rounded
               : _book.type == 'audio'
                   ? Icons.headphones_rounded
-                  : Icons.videocam_rounded,
                   : Icons.menu_book_rounded,
           _book.category,
           theme.colorScheme.primary,
@@ -505,6 +498,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
         ),
       ).animate().fadeIn(delay: 250.ms).slideY(begin: .12, end: 0);
     }
+
     // ============ اگر دانلود شده: دکمه‌های باز کردن و حذف ============
     if (_book.isDownloaded) {
       return Column(
@@ -518,9 +512,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               label: Text(
                 _book.type == 'pdf'
                     ? 'شروع مطالعه'
-                    : _book.type == 'audio'
-                        ? 'پخش کتاب صوتی'
-                        : 'پخش ویدیو',
                     : 'باز کردن کتاب',
                 style: GoogleFonts.vazirmatn(
                   fontSize: 16,

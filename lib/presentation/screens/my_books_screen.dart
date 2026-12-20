@@ -21,7 +21,7 @@ class _MyBooksScreenState extends State<MyBooksScreen>
   late TabController _tab;
   List<BookModel> _all = [];
   bool _loading = true;
-  final _tabs = ['همه', 'کتاب', 'صوتی', 'ویدیویی'];
+
   final _tabs = ['همه', 'کتاب', 'صوتی'];
 
   @override
@@ -48,8 +48,6 @@ class _MyBooksScreenState extends State<MyBooksScreen>
         return _all.where((b) => b.type == 'pdf').toList();
       case 2:
         return _all.where((b) => b.type == 'audio').toList();
-      case 3:
-        return _all.where((b) => b.type == 'video').toList();
       default:
         return _all;
     }

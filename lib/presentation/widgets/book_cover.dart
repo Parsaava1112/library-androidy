@@ -23,8 +23,6 @@ class BookCover extends StatelessWidget {
         return Theme.of(context).colorScheme.primary;
       case 'audio':
         return Colors.orange;
-      case 'video':
-        return Colors.redAccent;
       default:
         return Theme.of(context).colorScheme.primary;
     }
@@ -36,8 +34,6 @@ class BookCover extends StatelessWidget {
         return Icons.picture_as_pdf_rounded;
       case 'audio':
         return Icons.headphones_rounded;
-      case 'video':
-        return Icons.videocam_rounded;
       default:
         return Icons.book_rounded;
     }

@@ -42,7 +42,6 @@ class _HomeScreenState extends State<HomeScreen> {
     'همه',
     'کتاب',
     'کتاب صوتی',
-    'پادکست تصویری',
     'کتاب انگلیسی',
   ];
 
@@ -192,8 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       case 'کتاب صوتی':
         return 'audio';
-      case 'پادکست تصویری':
-        return 'video';
+
       default:
         return 'pdf';
     }
@@ -974,8 +972,7 @@ class _BookCard extends StatelessWidget {
 
       case 'audio':
         return Colors.orange;
-      case 'video':
-        return Colors.redAccent;
+
       default:
         return theme.colorScheme.primary;
     }

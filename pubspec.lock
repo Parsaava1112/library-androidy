@@ -65,13 +65,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "0.1.25"
-  awesome_video_player:
-    dependency: "direct main"
-    description:
-      name: awesome_video_player
-      sha256: "32466d5951beae37c5fa4f678a359d793967b4f993dd1b134dfca3295b9eebc2"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
   boolean_selector:
     dependency: transitive
     description:

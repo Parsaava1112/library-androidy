@@ -1,500 +1,942 @@
-
 # -*- coding: utf-8 -*-
 """
-وارد کردن گروهی کتاب‌های PDF و کتاب‌های صوتی چندقسمتی
-به دیتابیس کتابخانه شهید بهشتی
+ورود گروهی کتاب‌های PDF فارسی/انگلیسی و کتاب‌های صوتی چندقسمتی فارسی
 
-نکته:
-این اسکریپت باید در محیط اجرای Flask اجرا شود تا دقیقاً
-از همان دیتابیس برنامه استفاده کند.
+روش استفاده:
+1) این فایل را کنار app.py در پوشه backend قرار بده.
+2) فایل‌های PDF را در backend/assets/books بگذار.
+   (می‌توانی داخل زیرپوشه هم بگذاری، مثلاً books/english/did.pdf)
+3) فایل‌های صوتی فارسی را در backend/assets/audio بگذار.
+   (می‌توانی داخل زیرپوشه هم بگذاری، مثلاً audio/12/1.mp3)
+4) تصویر جلدها را در backend/assets/covers بگذار.
+5) MEDIA_LIST را با اطلاعات کتاب‌ها پر کن.
+6) از داخل پوشه backend اجرا کن:
+   python import_library_media.py
+
+این اسکریپت اطلاعات قبلی دیتابیس را پاک نمی‌کند.
+هر کتاب در یک تراکنش مستقل ثبت می‌شود.
 """
 
-import os
+from __future__ import annotations
+
 import sys
 import uuid
 import shutil
 import traceback
-from pathlib import Path
 
-# ==========================================================
-# تنظیم مسیرهای اصلی
-# ==========================================================
+from pathlib import Path
+from typing import Any
+
 
 BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR))
 
 ASSETS_DIR = BASE_DIR / "assets"
-UPLOAD_DIR = BASE_DIR / "uploads"
+ASSET_BOOKS_DIR = ASSETS_DIR / "books"
+ASSET_AUDIO_DIR = ASSETS_DIR / "audio"
+ASSET_COVERS_DIR = ASSETS_DIR / "covers"
 
-DB_DIR = BASE_DIR / "db"
-DB_DIR.mkdir(parents=True, exist_ok=True)
-
-DB_PATH = DB_DIR / "library.db"
-
-DEST_BOOKS = UPLOAD_DIR / "books"
-DEST_AUDIO = UPLOAD_DIR / "audio"
-DEST_COVERS = UPLOAD_DIR / "covers"
 
 # ==========================================================
-# تنظیم مهم دیتابیس
+# فهرست کتاب‌ها
 # ==========================================================
 
-# این مقدار باید قبل از import کردن app تنظیم شود.
-# برای مثال در Docker مسیر نهایی می‌شود:
-# /app/db/library.db
-
-DATABASE_URI = f"sqlite:///{DB_PATH.as_posix()}"
-
-os.environ["DATABASE_URI"] = DATABASE_URI
-
-# ==========================================================
-# لیست کتاب‌ها و رسانه‌ها
-# ==========================================================
-
-MEDIA_LIST = [
+MEDIA_LIST: list[dict[str, Any]] = [
     {
-        "title": "بینوایان جلد دوم",
-        "author": "ویکتور هوگو",
-        "description": "مجموعه‌ای از داستان دختری در فرانسه.",
+        "title": "What Did You Do Yesterday?",
+        "author": "Jacqueline Martin",
+        "description": "A fantasy book for students.",
         "type": "pdf",
+        "language": "en",
         "category": "کتاب",
-        "language": "fa",
-        "file": "b.pdf",
-        "cover": "b.jfif",
+        "level": "intermediate",
+        "file": "did.pdf",
+        "cover": "1.jfif",
     },
     {
-        "title": "پیرمرد و دریا",
-        "author": "ارنست همینگوی",
-        "description": "داستانی از مردی در دریا",
+        "title": "Eat that frog!",
+        "author": "brian tracy",
+        "description": "A fantasy book for students.",
         "type": "pdf",
+        "language": "en",
         "category": "کتاب",
-        "language": "fa",
-        "file": "man.pdf",
-        "cover": "man.jfif",
+        "level": "intermediate",
+        "file": "frog.pdf",
+        "cover": "5.jfif",
     },
     {
-        "title": "دراکولا",
-        "author": "برام استوکر",
-        "description": "دراکولا",
+        "title": "Dune",
+        "author": "Frank Herbert",
+        "description": "A fantasy book for students.",
         "type": "pdf",
+        "language": "en",
         "category": "کتاب",
-        "language": "fa",
-        "file": "dar.pdf",
-        "cover": "dar.jfif",
+        "level": "intermediate",
+        "file": "dune.pdf",
+        "cover": "3.jfif",
     },
     {
-        "title": "دور دنیا در 80 روز",
-        "author": "ژول ورن",
-        "description": "داستانی زیبا از ژول ورن",
+        "title": "Red roses",
+        "author": "christine lindop",
+        "description": "A fantasy book for students.",
         "type": "pdf",
+        "language": "en",
         "category": "کتاب",
-        "language": "fa",
-        "file": "dor.pdf",
-        "cover": "dor.jfif",
+        "level": "intermediate",
+        "file": "red.pdf",
+        "cover": "4.jfif",
     },
     {
-        "title": "قلعه حیوانات",
-        "author": "جورج اورول",
-        "description": "داستانی از حیوانات",
+        "title": "under the bridge",
+        "author": "lynda edwards",
+        "description": "A fantasy book for students.",
         "type": "pdf",
+        "language": "en",
         "category": "کتاب",
-        "language": "fa",
-        "file": "animal.pdf",
-        "cover": "animal.jfif",
+        "level": "intermediate",
+        "file": "un.pdf",
+        "cover": "9.jfif",
     },
     {
-        "title": "کتابخانه نیمه شب",
-        "author": "مت هیگ",
-        "description": "داستانی از کتابخانه",
+        "title": "دوازده ستون موفقیت",
+        "author": "جیم ران",
+        "description": "کتاب زیبا برای موفقیت",
         "type": "pdf",
-        "category": "کتاب",
         "language": "fa",
-        "file": "lib.pdf",
-        "cover": "lib.jfif",
+        "category": "کتاب",
+        "file": "12.pdf",
+        "cover": "2.jfif",
     },
     {
-        "title": "هری پاتر و حفره اسرار آمیز",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
+        "title": "صبح جادویی",
+        "author": "هال الرود",
+        "description": "کتاب زیبا برای موفقیت",
         "type": "pdf",
-        "category": "کتاب",
         "language": "fa",
-        "file": "har1.pdf",
-        "cover": "har1.jfif",
+        "category": "کتاب",
+        "file": "morn.pdf",
+        "cover": "6.jfif",
     },
     {
-        "title": "هری پاتر و جام آتش 1",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
+        "title": "بنویس تا اتفاق بیافتد",
+        "author": "هنریت کلاوسر",
+        "description": "کتاب زیبا برای موفقیت",
         "type": "pdf",
-        "category": "کتاب",
         "language": "fa",
-        "file": "har2.pdf",
-        "cover": "har2.jfif",
+        "category": "کتاب",
+        "file": "wr.pdf",
+        "cover": "10.jfif",
     },
     {
-        "title": "هری پاتر و جام آتش 2",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
+        "title": "شاهزاده و گدا",
+        "author": "مارک تواین",
+        "description": "کتاب زیبا برای موفقیت",
         "type": "pdf",
-        "category": "کتاب",
         "language": "fa",
-        "file": "har3.pdf",
-        "cover": "har2.jfif",
+        "category": "کتاب",
+        "file": "sh.pdf",
+        "cover": "8.jfif",
     },
     {
-        "title": "هری پاتر و زندانی آزکابان",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
+        "title": "مغازه جادویی",
+        "author": "جیمز آردوتی",
+        "description": "کتاب زیبا برای موفقیت",
         "type": "pdf",
-        "category": "کتاب",
         "language": "fa",
-        "file": "har4.pdf",
-        "cover": "har3.jfif",
+        "category": "کتاب",
+        "file": "rom.pdf",
+        "cover": "7.jfif",
     },
     {
-        "title": "هری پاتر و سنگ جادو",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "دوازده ستون موفقیت",
+        "author": "جیم ران",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har5.pdf",
-        "cover": "har4.jfif",
+        "category": "کتاب صوتی",
+        "cover": "11.jfif",
+        "episodes": [
+            {"file": "/12/1.mp3", "title": "قسمت اول", "episode_number": 1, "duration_seconds": 1800},
+            {"file": "/12/2.mp3", "title": "قسمت دوم", "episode_number": 2, "duration_seconds": 2100},
+            {"file": "/12/3.mp3", "title": "قسمت سوم", "episode_number": 3, "duration_seconds": 1600},
+            {"file": "/12/4.mp3", "title": "قسمت چهارم", "episode_number": 4, "duration_seconds": 1900},
+        ],
     },
     {
-        "title": "هری پاتر و شاهزاده دورگه",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "غزلیات مولانا",
+        "author": "مولانا",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har6.pdf",
-        "cover": "har5.jfif",
+        "category": "کتاب صوتی",
+        "cover": "12.jfif",
+        "episodes": [
+            {"file": "/La/1.mp3",  "title": "قسمت اول",           "episode_number": 1,  "duration_seconds": 1800},
+            {"file": "/La/2.mp3",  "title": "قسمت دوم",           "episode_number": 2,  "duration_seconds": 2100},
+            {"file": "/La/3.mp3",  "title": "قسمت سوم",           "episode_number": 3,  "duration_seconds": 1600},
+            {"file": "/La/4.mp3",  "title": "قسمت چهارم",         "episode_number": 4,  "duration_seconds": 1900},
+            {"file": "/La/5.mp3",  "title": "قسمت پنجم",          "episode_number": 5,  "duration_seconds": 1900},
+            {"file": "/La/6.mp3",  "title": "قسمت ششم",           "episode_number": 6,  "duration_seconds": 1900},
+            {"file": "/La/7.mp3",  "title": "قسمت هفتم",          "episode_number": 7,  "duration_seconds": 1900},
+            {"file": "/La/8.mp3",  "title": "قسمت هشتم",          "episode_number": 8,  "duration_seconds": 1900},
+            {"file": "/La/9.mp3",  "title": "قسمت نهم",           "episode_number": 9,  "duration_seconds": 1900},
+            {"file": "/La/10.mp3", "title": "قسمت دهم",           "episode_number": 10, "duration_seconds": 1900},
+            {"file": "/La/11.mp3", "title": "قسمت یازدهم",        "episode_number": 11, "duration_seconds": 1900},
+            {"file": "/La/12.mp3", "title": "قسمت دوازدهم",       "episode_number": 12, "duration_seconds": 1900},
+            {"file": "/La/13.mp3", "title": "قسمت سیزدهم",        "episode_number": 13, "duration_seconds": 1900},
+            {"file": "/La/14.mp3", "title": "قسمت چهاردهم",       "episode_number": 14, "duration_seconds": 1900},
+            {"file": "/La/15.mp3", "title": "قسمت پانزدهم",       "episode_number": 15, "duration_seconds": 1900},
+            {"file": "/La/16.mp3", "title": "قسمت شانزدهم",       "episode_number": 16, "duration_seconds": 1900},
+            {"file": "/La/17.mp3", "title": "قسمت هفدهم",         "episode_number": 17, "duration_seconds": 1900},
+            {"file": "/La/18.mp3", "title": "قسمت هجدهم",         "episode_number": 18, "duration_seconds": 1900},
+            {"file": "/La/19.mp3", "title": "قسمت نوزدهم",        "episode_number": 19, "duration_seconds": 1900},
+            {"file": "/La/20.mp3", "title": "قسمت بیستم",         "episode_number": 20, "duration_seconds": 1900},
+            {"file": "/La/21.mp3", "title": "قسمت بیست و یکم",    "episode_number": 21, "duration_seconds": 1900},
+            {"file": "/La/22.mp3", "title": "قسمت بیست و دوم",    "episode_number": 22, "duration_seconds": 1900},
+        ],
     },
     {
-        "title": "هری پاتر و فرزند نفرین شده",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "اثر مرکب",
+        "author": "دارن هاردی",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har7.pdf",
-        "cover": "har6.jfif",
+        "category": "کتاب صوتی",
+        "cover": "13.jfif",
+        "episodes": [
+            {"file": "/mo/1.mp3", "title": "قسمت اول",   "episode_number": 1, "duration_seconds": 1800},
+            {"file": "/mo/2.mp3", "title": "قسمت دوم",   "episode_number": 2, "duration_seconds": 2100},
+            {"file": "/mo/3.mp3", "title": "قسمت سوم",   "episode_number": 3, "duration_seconds": 1600},
+            {"file": "/mo/4.mp3", "title": "قسمت چهارم", "episode_number": 4, "duration_seconds": 1900},
+            {"file": "/mo/5.mp3", "title": "قسمت پنجم",  "episode_number": 5, "duration_seconds": 1900},
+            {"file": "/mo/6.mp3", "title": "قسمت ششم",   "episode_number": 6, "duration_seconds": 1900},
+            {"file": "/mo/7.mp3", "title": "قسمت هفتم",  "episode_number": 7, "duration_seconds": 1900},
+        ],
     },
     {
-        "title": "هری پاتر و محفل ققنوس 1",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "بنویس تا اتفاق بیافتاد",
+        "author": "هنریت کلاوسر",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har8.pdf",
-        "cover": "har7.jfif",
+        "category": "کتاب صوتی",
+        "cover": "14.jfif",
+        "episodes": [
+            {"file": "/wr/1.mp3",  "title": "قسمت اول",       "episode_number": 1,  "duration_seconds": 1800},
+            {"file": "/wr/2.mp3",  "title": "قسمت دوم",       "episode_number": 2,  "duration_seconds": 2100},
+            {"file": "/wr/3.mp3",  "title": "قسمت سوم",       "episode_number": 3,  "duration_seconds": 1600},
+            {"file": "/wr/4.mp3",  "title": "قسمت چهارم",     "episode_number": 4,  "duration_seconds": 1900},
+            {"file": "/wr/5.mp3",  "title": "قسمت پنجم",      "episode_number": 5,  "duration_seconds": 1900},
+            {"file": "/wr/6.mp3",  "title": "قسمت ششم",       "episode_number": 6,  "duration_seconds": 1900},
+            {"file": "/wr/7.mp3",  "title": "قسمت هفتم",      "episode_number": 7,  "duration_seconds": 1900},
+            {"file": "/wr/8.mp3",  "title": "قسمت هشتم",      "episode_number": 8,  "duration_seconds": 1900},
+            {"file": "/wr/9.mp3",  "title": "قسمت نهم",       "episode_number": 9,  "duration_seconds": 1900},
+            {"file": "/wr/10.mp3", "title": "قسمت دهم",       "episode_number": 10, "duration_seconds": 1900},
+            {"file": "/wr/11.mp3", "title": "قسمت یازدهم",    "episode_number": 11, "duration_seconds": 1900},
+            {"file": "/wr/12.mp3", "title": "قسمت دوازدهم",   "episode_number": 12, "duration_seconds": 1900},
+            {"file": "/wr/13.mp3", "title": "قسمت سیزدهم",    "episode_number": 13, "duration_seconds": 1900},
+        ],
     },
     {
-        "title": "هری پاتر و محفل ققنوس 2",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "مغازه جادویی",
+        "author": "جیمز آردوتی",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har9.pdf",
-        "cover": "har7.jfif",
+        "category": "کتاب صوتی",
+        "cover": "15.jfif",
+        "episodes": [
+            {"file": "/ro/1.mp3",  "title": "قسمت اول",       "episode_number": 1,  "duration_seconds": 1800},
+            {"file": "/ro/2.mp3",  "title": "قسمت دوم",       "episode_number": 2,  "duration_seconds": 2100},
+            {"file": "/ro/3.mp3",  "title": "قسمت سوم",       "episode_number": 3,  "duration_seconds": 1600},
+            {"file": "/ro/4.mp3",  "title": "قسمت چهارم",     "episode_number": 4,  "duration_seconds": 1900},
+            {"file": "/ro/5.mp3",  "title": "قسمت پنجم",      "episode_number": 5,  "duration_seconds": 1900},
+            {"file": "/ro/6.mp3",  "title": "قسمت ششم",       "episode_number": 6,  "duration_seconds": 1900},
+            {"file": "/ro/7.mp3",  "title": "قسمت هفتم",      "episode_number": 7,  "duration_seconds": 1900},
+            {"file": "/ro/8.mp3",  "title": "قسمت هشتم",      "episode_number": 8,  "duration_seconds": 1900},
+            {"file": "/ro/9.mp3",  "title": "قسمت نهم",       "episode_number": 9,  "duration_seconds": 1900},
+            {"file": "/ro/10.mp3", "title": "قسمت دهم",       "episode_number": 10, "duration_seconds": 1900},
+            {"file": "/ro/11.mp3", "title": "قسمت یازدهم",    "episode_number": 11, "duration_seconds": 1900},
+        ],
     },
     {
-        "title": "هری پاتر و محفل ققنوس 3",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "کتاب عاشورا",
+        "author": "علی صفایی",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har10.pdf",
-        "cover": "har7.jfif",
+        "category": "کتاب صوتی",
+        "cover": "16.jfif",
+        "episodes": [
+            {"file": "/sh/1.mp3", "title": "قسمت اول",   "episode_number": 1, "duration_seconds": 1800},
+            {"file": "/sh/2.mp3", "title": "قسمت دوم",   "episode_number": 2, "duration_seconds": 2100},
+            {"file": "/sh/3.mp3", "title": "قسمت سوم",   "episode_number": 3, "duration_seconds": 1600},
+            {"file": "/sh/4.mp3", "title": "قسمت چهارم", "episode_number": 4, "duration_seconds": 1900},
+            {"file": "/sh/5.mp3", "title": "قسمت پنجم",  "episode_number": 5, "duration_seconds": 1900},
+        ],
     },
     {
-        "title": "هری پاتر و یادگاران مرگ 1",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
+        "title": "شاهزاده و گدا",
+        "author": "مارک تواین",
+        "description": "کتاب صوتی برای موفقیت",
+        "type": "audio",
         "language": "fa",
-        "file": "har11.pdf",
-        "cover": "har8.jfif",
-    },
-    {
-        "title": "هری پاتر و یادگاران مرگ 2",
-        "author": "جی.کی.رولینگ",
-        "description": "داستانی های هری پاتر",
-        "type": "pdf",
-        "category": "کتاب",
-        "language": "fa",
-        "file": "har12.pdf",
-        "cover": "har8.jfif",
+        "category": "کتاب صوتی",
+        "cover": "17.jfif",
+        "episodes": [
+            {"file": "/sa/1.mp3", "title": "قسمت اول",   "episode_number": 1, "duration_seconds": 1800},
+            {"file": "/sa/2.mp3", "title": "قسمت دوم",   "episode_number": 2, "duration_seconds": 2100},
+            {"file": "/sa/3.mp3", "title": "قسمت سوم",   "episode_number": 3, "duration_seconds": 1600},
+            {"file": "/sa/4.mp3", "title": "قسمت چهارم", "episode_number": 4, "duration_seconds": 1900},
+            {"file": "/sa/5.mp3", "title": "قسمت پنجم",  "episode_number": 5, "duration_seconds": 1900},
+            {"file": "/sa/6.mp3", "title": "قسمت ششم",   "episode_number": 6, "duration_seconds": 1900},
+            {"file": "/sa/7.mp3", "title": "قسمت هفتم",  "episode_number": 7, "duration_seconds": 1900},
+            {"file": "/sa/8.mp3", "title": "قسمت هشتم",  "episode_number": 8, "duration_seconds": 1900},
+        ],
     },
 ]
 
+
 # ==========================================================
-# ساخت پوشه‌ها
+# تنظیمات فایل‌ها
 # ==========================================================
 
-def ensure_folders():
-    folders = [
-        ASSETS_DIR,
-        ASSETS_DIR / "books",
-        ASSETS_DIR / "audio",
-        ASSETS_DIR / "covers",
-        DEST_BOOKS,
-        DEST_AUDIO,
-        DEST_COVERS,
-        DB_DIR,
-    ]
-
-    for folder in folders:
-        folder.mkdir(parents=True, exist_ok=True)
+ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg"}
+ALLOWED_COVER_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".webp"}
+ALLOWED_PDF_LANGUAGES = {"fa", "en"}
 
 
 # ==========================================================
-# پیدا کردن فایل‌ها
+# توابع عمومی
 # ==========================================================
 
-def find_file(folder: Path, filename: str):
-    if not filename:
+def as_text(value: Any, default: str = "") -> str:
+    if value is None:
+        return default
+    return str(value).strip()
+
+
+def validate_media_path(filename: Any) -> str:
+    """
+    اعتبارسنجی نام فایل یا مسیر نسبی داخل پوشه assets.
+
+    می‌پذیرد:
+    - نام ساده:  "1.mp3" ، "did.pdf"
+    - مسیر نسبی: "12/1.mp3" ، "books/english/did.pdf"
+    - مسیر با اسلش ابتدایی (نسبی در نظر گرفته می‌شود): "/12/1.mp3"
+
+    رد می‌کند:
+    - رشته خالی
+    - backslash
+    - هر بخش خالی، "." یا ".."
+    - مسیر مطلق بعد از حذف اسلش ابتدایی (مثل "//etc/passwd")
+    - هر بخش حاوی ":" (برای جلوگیری از مسیرهای درایو در ویندوز)
+    """
+    value = as_text(filename)
+
+    if not value:
+        raise ValueError("نام فایل مشخص نشده است.")
+
+    # اسلش ابتدایی را حذف کن (به عنوان نسبی از پوشه assets در نظر گرفته می‌شود)
+    if value.startswith("/"):
+        value = value[1:]
+
+    if not value:
+        raise ValueError("مسیر فایل نامعتبر است.")
+
+    if "\\" in value:
+        raise ValueError(f"مسیر فایل نامعتبر است (backslash): {value}")
+
+    parts = value.split("/")
+
+    for part in parts:
+        if not part or part in {".", ".."}:
+            raise ValueError(f"مسیر فایل نامعتبر است: {value}")
+        if ":" in part:
+            raise ValueError(f"مسیر فایل نامعتبر است: {value}")
+
+    return value
+
+
+def _is_within(base: Path, target: Path) -> bool:
+    """بررسی امنیتی: آیا مسیر target داخل پوشه base است؟"""
+    try:
+        target.resolve().relative_to(base.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def find_file(folder: Path, filename: Any) -> Path | None:
+    """
+    جستجوی فایل بر اساس مسیر نسبی داخل folder.
+    از نام ساده و زیرپوشه پشتیبانی می‌کند.
+    جستجو در هر بخش مسیر case-insensitive است.
+
+    مثال:
+        find_file(ASSET_AUDIO_DIR, "/12/1.mp3")
+        -> assets/audio/12/1.mp3
+
+        find_file(ASSET_AUDIO_DIR, "1.mp3")
+        -> assets/audio/1.mp3
+
+        find_file(ASSET_BOOKS_DIR, "english/did.pdf")
+        -> assets/books/english/did.pdf
+    """
+    relative_path = validate_media_path(filename)
+
+    if not folder.is_dir():
         return None
 
-    direct_path = folder / filename
+    parts = relative_path.split("/")
+    folder_resolved = folder.resolve()
 
-    if direct_path.is_file():
-        return direct_path
+    # 1) تلاش مستقیم
+    direct = folder.joinpath(*parts)
+    if direct.is_file() and _is_within(folder_resolved, direct):
+        return direct
 
-    if folder.is_dir():
-        for item in folder.iterdir():
-            if item.is_file() and item.name.lower() == filename.lower():
-                return item
+    # 2) جستجوی case-insensitive در هر بخش
+    current = folder
+    for part in parts:
+        if not current.is_dir():
+            return None
+
+        wanted = part.casefold()
+        found = None
+
+        try:
+            for candidate in current.iterdir():
+                if candidate.name.casefold() == wanted:
+                    found = candidate
+                    break
+        except OSError:
+            return None
+
+        if found is None:
+            return None
+
+        current = found
+
+    if current.is_file() and _is_within(folder_resolved, current):
+        return current
 
     return None
 
 
-def find_asset_file(filename: str, media_type: str):
-    folders = {
-        "pdf": ASSETS_DIR / "books",
-        "audio": ASSETS_DIR / "audio",
-    }
+# ==========================================================
+# اعتبارسنجی PDF
+# ==========================================================
 
-    folder = folders.get(media_type)
+def validate_pdf_file(path: Path) -> None:
+    if path.suffix.lower() != ".pdf":
+        raise ValueError(f"فایل کتاب باید PDF باشد: {path.name}")
 
-    if folder is None:
-        raise ValueError(f"نوع رسانه نامعتبر است: {media_type}")
+    if path.stat().st_size <= 0:
+        raise ValueError(f"فایل PDF خالی است: {path.name}")
 
-    return find_file(folder, filename)
+    with path.open("rb") as file_obj:
+        signature = file_obj.read(8)
+
+    if not signature.startswith(b"%PDF-"):
+        raise ValueError(f"محتوای فایل با فرمت PDF مطابقت ندارد: {path.name}")
 
 
-def find_cover_file(filename: str):
-    return find_file(ASSETS_DIR / "covers", filename)
+# ==========================================================
+# اعتبارسنجی صوت
+# ==========================================================
+
+def validate_audio_file(path: Path) -> None:
+    extension = path.suffix.lower()
+
+    if extension not in ALLOWED_AUDIO_EXTENSIONS:
+        raise ValueError(
+            f"فرمت صوتی پشتیبانی نمی‌شود: {path.name}؛ "
+            "فرمت‌های مجاز MP3، WAV و OGG هستند."
+        )
+
+    if path.stat().st_size <= 0:
+        raise ValueError(f"فایل صوتی خالی است: {path.name}")
+
+    with path.open("rb") as file_obj:
+        header = file_obj.read(16)
+
+    valid = False
+
+    if extension == ".mp3":
+        valid = header.startswith(b"ID3") or (
+            len(header) >= 2
+            and header[0] == 0xFF
+            and (header[1] & 0xE0) == 0xE0
+        )
+    elif extension == ".wav":
+        valid = (
+            len(header) >= 12
+            and header[:4] == b"RIFF"
+            and header[8:12] == b"WAVE"
+        )
+    elif extension == ".ogg":
+        valid = header.startswith(b"OggS")
+
+    if not valid:
+        raise ValueError(
+            f"محتوای فایل با فرمت صوتی آن مطابقت ندارد: {path.name}"
+        )
+
+
+# ==========================================================
+# اعتبارسنجی تصویر جلد
+# ==========================================================
+
+def validate_cover_file(path: Path) -> None:
+    if path.suffix.lower() not in ALLOWED_COVER_EXTENSIONS:
+        raise ValueError(f"فرمت تصویر جلد پشتیبانی نمی‌شود: {path.name}")
+
+    if path.stat().st_size <= 0:
+        raise ValueError(f"فایل تصویر جلد خالی است: {path.name}")
+
+    with path.open("rb") as file_obj:
+        header = file_obj.read(16)
+
+    is_jpeg = header.startswith(b"\xff\xd8\xff")
+    is_png = header.startswith(b"\x89PNG\r\n\x1a\n")
+    is_webp = (
+        len(header) >= 12
+        and header[:4] == b"RIFF"
+        and header[8:12] == b"WEBP"
+    )
+
+    if not (is_jpeg or is_png or is_webp):
+        raise ValueError(
+            f"محتوای فایل با فرمت تصویر جلد مطابقت ندارد: {path.name}"
+        )
 
 
 # ==========================================================
 # کپی فایل با نام یکتا
 # ==========================================================
 
-def safe_copy(src: Path, destination: Path):
-    if not src or not src.is_file():
-        raise FileNotFoundError(f"فایل پیدا نشد: {src}")
+def safe_copy(source: Path, destination_dir: Path) -> tuple[Path, int]:
+    if not source.is_file():
+        raise FileNotFoundError(f"فایل منبع پیدا نشد: {source}")
 
-    destination.mkdir(parents=True, exist_ok=True)
+    destination_dir.mkdir(parents=True, exist_ok=True)
 
-    extension = src.suffix.lower()
-    unique_name = f"{uuid.uuid4().hex}{extension}"
+    unique_name = f"{uuid.uuid4().hex}{source.suffix.lower()}"
+    destination = destination_dir / unique_name
 
-    dst = destination / unique_name
+    shutil.copy2(source, destination)
 
-    shutil.copy2(src, dst)
-
-    return dst, dst.stat().st_size
+    return destination, destination.stat().st_size
 
 
 # ==========================================================
-# اتصال و بررسی دیتابیس
+# اعتبارسنجی اطلاعات کتاب
 # ==========================================================
 
-def import_to_database(items):
-    """Import PDF books and episodic audiobooks.
+def validate_book_item(item: Any, index: int) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ValueError(f"آیتم شماره {index} باید یک دیکشنری باشد.")
 
-    PDF item example: {"type": "pdf", "file": "book.pdf"}
-    Audio item example: {"type": "audio", "episodes": [
-        {"file": "part-01.mp3", "title": "قسمت اول", "episode_number": 1}
-    ]}
-    Audio assets are read from backend/assets/audio.
-    """
-    sys.path.insert(0, str(BASE_DIR))
+    title = as_text(item.get("title"))
+    if not title:
+        raise ValueError("عنوان کتاب الزامی است.")
+    if len(title) > 200:
+        raise ValueError("عنوان کتاب نباید بیشتر از ۲۰۰ نویسه باشد.")
+
+    author = as_text(item.get("author"))
+    if len(author) > 200:
+        raise ValueError("نام نویسنده نباید بیشتر از ۲۰۰ نویسه باشد.")
+
+    media_type = as_text(item.get("type", "pdf")).lower()
+    if media_type not in {"pdf", "audio"}:
+        raise ValueError("نوع محتوا فقط می‌تواند pdf یا audio باشد.")
+
+    language = as_text(item.get("language", "fa")).lower()
+
+    if media_type == "pdf" and language not in ALLOWED_PDF_LANGUAGES:
+        raise ValueError("زبان کتاب PDF فقط می‌تواند fa یا en باشد.")
+
+    if media_type == "audio" and language != "fa":
+        raise ValueError(
+            "در این کتابخانه فقط کتاب صوتی فارسی مجاز است؛ "
+            "language باید fa باشد."
+        )
+
+    description = as_text(item.get("description"))
+    category = as_text(item.get("category"))
+    if not category:
+        category = "کتاب صوتی" if media_type == "audio" else "کتاب"
+    if len(category) > 100:
+        raise ValueError("دسته‌بندی نباید بیشتر از ۱۰۰ نویسه باشد.")
+
+    level = as_text(item.get("level")) or None
+    if level and len(level) > 20:
+        raise ValueError("سطح کتاب نباید بیشتر از ۲۰ نویسه باشد.")
+
+    normalized: dict[str, Any] = {
+        "title": title,
+        "author": author,
+        "description": description,
+        "type": media_type,
+        "language": language,
+        "category": category,
+        "level": level,
+        "cover": as_text(item.get("cover")),
+    }
+
+    # ---------------- PDF ----------------
+    if media_type == "pdf":
+        normalized["file"] = validate_media_path(item.get("file", ""))
+
+    # ---------------- کتاب صوتی ----------------
+    else:
+        episodes = item.get("episodes")
+        if not isinstance(episodes, list) or not episodes:
+            raise ValueError(
+                "برای کتاب صوتی باید حداقل یک قسمت در آرایه episodes تعریف شود."
+            )
+
+        prepared_episodes = []
+        used_numbers = set()
+
+        for episode_index, episode in enumerate(episodes, start=1):
+            if not isinstance(episode, dict):
+                raise ValueError(
+                    f"اطلاعات قسمت شماره {episode_index} معتبر نیست."
+                )
+
+            episode_file = validate_media_path(episode.get("file", ""))
+
+            try:
+                episode_number = int(
+                    episode.get("episode_number", episode_index)
+                )
+                duration_seconds = int(
+                    episode.get("duration_seconds", 0) or 0
+                )
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"شماره یا مدت‌زمان قسمت {episode_index} "
+                    "باید عدد صحیح باشد."
+                )
+
+            if episode_number < 1:
+                raise ValueError("شماره قسمت باید بزرگ‌تر از صفر باشد.")
+            if episode_number in used_numbers:
+                raise ValueError(
+                    f"شماره قسمت {episode_number} تکراری است."
+                )
+            if duration_seconds < 0:
+                raise ValueError("مدت‌زمان قسمت نمی‌تواند منفی باشد.")
+
+            episode_title = as_text(
+                episode.get("title"), f"قسمت {episode_number}"
+            )
+            if not episode_title:
+                episode_title = f"قسمت {episode_number}"
+            if len(episode_title) > 200:
+                raise ValueError(
+                    f"عنوان قسمت {episode_number} بیشتر از ۲۰۰ نویسه است."
+                )
+
+            used_numbers.add(episode_number)
+
+            prepared_episodes.append({
+                "file": episode_file,
+                "title": episode_title,
+                "episode_number": episode_number,
+                "description": as_text(episode.get("description")),
+                "duration_seconds": duration_seconds,
+            })
+
+        normalized["episodes"] = sorted(
+            prepared_episodes,
+            key=lambda episode: episode["episode_number"],
+        )
+
+    return normalized
+
+
+# ==========================================================
+# بررسی کتاب تکراری
+# ==========================================================
+
+def find_existing_book(Book: Any, title: str, media_type: str, language: str):
+    candidates = Book.query.filter_by(
+        type=media_type,
+        language=language,
+    ).all()
+
+    wanted = title.casefold()
+
+    return next(
+        (
+            book
+            for book in candidates
+            if as_text(book.title).casefold() == wanted
+        ),
+        None,
+    )
+
+
+# ==========================================================
+# ورود گروهی به دیتابیس Flask
+# ==========================================================
+
+def import_to_database(items: list[dict[str, Any]]) -> tuple[int, int, list[str]]:
     from app import app
+    from config import UPLOAD_FOLDER
     from models import db, Book, AudioEpisode
+
+    upload_root = Path(UPLOAD_FOLDER).resolve()
+
+    destination_books = upload_root / "books"
+    destination_audio = upload_root / "audio"
+    destination_covers = upload_root / "covers"
+
+    for folder in (
+        ASSET_BOOKS_DIR,
+        ASSET_AUDIO_DIR,
+        ASSET_COVERS_DIR,
+        destination_books,
+        destination_audio,
+        destination_covers,
+    ):
+        folder.mkdir(parents=True, exist_ok=True)
 
     added = 0
     skipped = 0
-    errors = []
+    errors: list[str] = []
 
     with app.app_context():
-        actual_db_path = db.engine.url.database
-        if actual_db_path:
-            actual_db_path = str(Path(actual_db_path).resolve())
-            expected_db_path = str(DB_PATH.resolve())
-            print("\nمسیر دیتابیس مورد انتظار:")
-            print(expected_db_path)
-            print("مسیر دیتابیس Flask:")
-            print(actual_db_path)
-            if actual_db_path != expected_db_path:
-                raise RuntimeError(
-                    "مسیر دیتابیس Flask با مسیر Bulk Import یکسان نیست؛ عملیات متوقف شد."
-                )
-
         db.create_all()
+
+        database_path = db.engine.url.database
+
+        print("\nمسیر دیتابیس متصل به Flask:")
+        print(database_path or db.engine.url.drivername)
+
+        print("\nمسیر پوشه آپلود واقعی Flask:")
+        print(upload_root)
+
         initial_count = Book.query.count()
-        print(f"\nتعداد کتاب‌های موجود قبل از عملیات: {initial_count}")
+        print(f"\nتعداد کتاب‌های موجود قبل از ورود: {initial_count}")
 
-        for index, item in enumerate(items, start=1):
-            title = str(item.get("title", "")).strip()
-            if not title:
-                errors.append(f"آیتم {index}: عنوان خالی است")
-                continue
+        for index, raw_item in enumerate(items, start=1):
+            title = (
+                as_text(raw_item.get("title"))
+                if isinstance(raw_item, dict)
+                else f"آیتم {index}"
+            )
 
-            media_type = str(item.get("type", "pdf")).strip().lower()
-            cover_name = str(item.get("cover", "")).strip()
-            copied_files = []
+            copied_files: list[Path] = []
+            committed = False
 
-            print("\n" + "-" * 55)
+            print("\n" + "-" * 65)
             print(f"[{index}/{len(items)}] {title}")
 
             try:
-                if media_type not in ("pdf", "audio"):
-                    raise ValueError(f"نوع رسانه نامعتبر است: {media_type}")
+                item = validate_book_item(raw_item, index)
 
-                if Book.query.filter_by(title=title).first():
+                duplicate = find_existing_book(
+                    Book,
+                    item["title"],
+                    item["type"],
+                    item["language"],
+                )
+
+                if duplicate:
                     skipped += 1
-                    print("رد شد: این عنوان قبلاً ثبت شده است.")
+                    print(
+                        "رد شد: کتابی با همین عنوان، نوع و زبان "
+                        f"از قبل وجود دارد (شناسه {duplicate.id})."
+                    )
                     continue
 
+                # ---------------- کاور ----------------
+                source_cover = None
+                if item["cover"]:
+                    source_cover = find_file(ASSET_COVERS_DIR, item["cover"])
+                    if source_cover is None:
+                        print(
+                            "هشدار: تصویر جلد پیدا نشد و بدون کاور ثبت می‌شود: "
+                            f"{item['cover']}"
+                        )
+                    else:
+                        validate_cover_file(source_cover)
+
+                source_pdf = None
+                source_episodes: list[tuple[dict[str, Any], Path]] = []
+
+                # ---------------- فایل‌های منبع ----------------
+                if item["type"] == "pdf":
+                    source_pdf = find_file(ASSET_BOOKS_DIR, item["file"])
+                    if source_pdf is None:
+                        raise FileNotFoundError(
+                            f"فایل PDF پیدا نشد: {item['file']}"
+                        )
+                    validate_pdf_file(source_pdf)
+                else:
+                    for episode in item["episodes"]:
+                        source_episode = find_file(
+                            ASSET_AUDIO_DIR, episode["file"]
+                        )
+                        if source_episode is None:
+                            raise FileNotFoundError(
+                                f"فایل قسمت {episode['episode_number']} "
+                                f"پیدا نشد: {episode['file']}"
+                            )
+                        validate_audio_file(source_episode)
+                        source_episodes.append((episode, source_episode))
+
+                # ---------------- انتقال کاور ----------------
                 cover_url = None
                 cover_path = None
-                if cover_name:
-                    source_cover = find_cover_file(cover_name)
-                    if source_cover is not None:
-                        saved_cover, _ = safe_copy(source_cover, DEST_COVERS)
-                        copied_files.append(saved_cover)
-                        cover_url = f"/api/covers/{saved_cover.name}"
-                        cover_path = str(saved_cover.resolve())
-                    else:
-                        print(f"هشدار: کاور پیدا نشد: {cover_name}")
 
-                if media_type == "pdf":
-                    file_name = str(item.get("file", "")).strip()
-                    if not file_name:
-                        raise ValueError("نام فایل PDF مشخص نشده است.")
-                    source_file = find_asset_file(file_name, "pdf")
-                    if source_file is None:
-                        raise FileNotFoundError(f"فایل PDF پیدا نشد: {file_name}")
-                    saved_file, file_size = safe_copy(source_file, DEST_BOOKS)
-                    copied_files.append(saved_file)
+                if source_cover is not None:
+                    saved_cover, _ = safe_copy(source_cover, destination_covers)
+                    copied_files.append(saved_cover)
+                    cover_url = f"/api/covers/{saved_cover.name}"
+                    cover_path = str(saved_cover.resolve())
+
+                # ---------------- ثبت PDF ----------------
+                if item["type"] == "pdf":
+                    assert source_pdf is not None
+
+                    saved_pdf, file_size = safe_copy(
+                        source_pdf, destination_books
+                    )
+                    copied_files.append(saved_pdf)
+
                     book = Book(
-                        title=title,
-                        author=item.get("author", ""),
-                        description=item.get("description", ""),
+                        title=item["title"],
+                        author=item["author"],
+                        description=item["description"],
                         cover_url=cover_url,
                         cover_path=cover_path,
-                        file_url=f"/api/download/books/{saved_file.name}",
-                        file_path=str(saved_file.resolve()),
+                        file_url=f"/api/download/books/{saved_pdf.name}",
+                        file_path=str(saved_pdf.resolve()),
                         file_size=file_size,
                         type="pdf",
-                        category=item.get("category", "کتاب"),
-                        language=item.get("language", "fa"),
-                        level=item.get("level"),
+                        category=item["category"],
+                        language=item["language"],
+                        level=item["level"],
                     )
+
                     db.session.add(book)
                     db.session.commit()
-                    print(f"ثبت PDF با شناسه {book.id}؛ حجم {file_size / (1024 * 1024):.2f} MB")
-                else:
-                    episodes = item.get("episodes")
-                    if not isinstance(episodes, list) or not episodes:
-                        raise ValueError("برای کتاب صوتی باید آرایه episodes شامل فایل‌های صوتی باشد.")
+                    committed = True
 
+                    print(
+                        f"ثبت PDF موفق بود | شناسه: {book.id} | "
+                        f"زبان: {item['language']} | "
+                        f"حجم: {file_size / (1024 * 1024):.2f} MB"
+                    )
+
+                # ---------------- ثبت کتاب صوتی ----------------
+                else:
                     book = Book(
-                        title=title,
-                        author=item.get("author", ""),
-                        description=item.get("description", ""),
+                        title=item["title"],
+                        author=item["author"],
+                        description=item["description"],
                         cover_url=cover_url,
                         cover_path=cover_path,
                         file_url="",
                         file_path="",
                         file_size=0,
                         type="audio",
-                        category=item.get("category", "کتاب صوتی"),
-                        language=item.get("language", "fa"),
-                        level=item.get("level"),
+                        category=item["category"],
+                        language="fa",
+                        level=item["level"],
                     )
+
                     db.session.add(book)
                     db.session.flush()
-                    total_size = 0
-                    used_numbers = set()
 
-                    for episode_index, episode_data in enumerate(episodes, start=1):
-                        episode_file = str(episode_data.get("file", "")).strip()
-                        if not episode_file:
-                            raise ValueError(f"نام فایل قسمت {episode_index} مشخص نشده است.")
-                        number = int(episode_data.get("episode_number", episode_index))
-                        if number < 1 or number in used_numbers:
-                            raise ValueError(f"شماره قسمت {number} تکراری یا نامعتبر است.")
-                        used_numbers.add(number)
-                        source_episode = find_asset_file(episode_file, "audio")
-                        if source_episode is None:
-                            raise FileNotFoundError(f"فایل صوتی پیدا نشد: {episode_file}")
-                        if source_episode.suffix.lower() not in {".mp3", ".wav", ".ogg"}:
-                            raise ValueError(f"فرمت فایل صوتی پشتیبانی نمی‌شود: {episode_file}")
-                        saved_episode, episode_size = safe_copy(source_episode, DEST_AUDIO)
+                    total_size = 0
+
+                    for episode, source_episode in source_episodes:
+                        saved_episode, episode_size = safe_copy(
+                            source_episode, destination_audio
+                        )
                         copied_files.append(saved_episode)
                         total_size += episode_size
-                        episode = AudioEpisode(
+
+                        db_episode = AudioEpisode(
                             book_id=book.id,
-                            episode_number=number,
-                            title=str(episode_data.get("title", f"قسمت {number}"))[:200],
-                            description=str(episode_data.get("description", "")),
+                            episode_number=episode["episode_number"],
+                            title=episode["title"],
+                            description=episode["description"],
                             file_url="pending",
                             file_path=str(saved_episode.resolve()),
                             file_size=episode_size,
-                            duration_seconds=max(0, int(episode_data.get("duration_seconds", 0))),
+                            duration_seconds=episode["duration_seconds"],
                         )
-                        db.session.add(episode)
+
+                        db.session.add(db_episode)
                         db.session.flush()
-                        episode.file_url = f"/api/audio-episodes/{episode.id}/file"
+
+                        db_episode.file_url = (
+                            f"/api/audio-episodes/{db_episode.id}/file"
+                        )
 
                     book.file_size = total_size
                     db.session.commit()
-                    print(f"ثبت کتاب صوتی با شناسه {book.id} و {len(episodes)} قسمت؛ حجم کل {total_size / (1024 * 1024):.2f} MB")
+                    committed = True
+
+                    print(
+                        f"ثبت کتاب صوتی فارسی موفق بود | شناسه: {book.id} | "
+                        f"تعداد قسمت‌ها: {len(source_episodes)} | "
+                        f"حجم کل: {total_size / (1024 * 1024):.2f} MB"
+                    )
 
                 added += 1
 
             except Exception as exc:
                 db.session.rollback()
-                for copied_file in copied_files:
-                    try:
-                        if copied_file.exists():
-                            copied_file.unlink()
-                    except OSError:
-                        pass
-                message = f"آیتم «{title}» ثبت نشد: {exc}"
+
+                if not committed:
+                    for copied_file in copied_files:
+                        try:
+                            if copied_file.is_file():
+                                copied_file.unlink()
+                        except OSError:
+                            print(
+                                "هشدار: پاک‌سازی فایل ناموفق بود: "
+                                f"{copied_file}"
+                            )
+                            traceback.print_exc()
+
+                message = f"ثبت «{title}» ناموفق بود: {exc}"
                 errors.append(message)
                 print(message)
                 traceback.print_exc()
 
-        db.session.remove()
         final_count = Book.query.count()
-        print("\n" + "=" * 60)
-        print("گزارش عملیات ورود گروهی")
-        print("=" * 60)
-        print(f"تعداد اولیه: {initial_count}")
-        print(f"تعداد اضافه‌شده: {added}")
-        print(f"تعداد تکراری: {skipped}")
-        print(f"تعداد نهایی: {final_count}")
-        if final_count != initial_count + added:
-            print("هشدار: تعداد نهایی با تعداد مورد انتظار مطابقت ندارد.")
+        db.session.remove()
+
+    # ---------------- گزارش نهایی ----------------
+    print("\n" + "=" * 65)
+    print("گزارش نهایی ورود گروهی")
+    print("=" * 65)
+
+    print(f"تعداد اولیه کتاب‌ها: {initial_count}")
+    print(f"تعداد اضافه‌شده: {added}")
+    print(f"تعداد تکراری/ردشده: {skipped}")
+    print(f"تعداد ناموفق: {len(errors)}")
+    print(f"تعداد نهایی کتاب‌ها: {final_count}")
+
+    if final_count != initial_count + added:
+        print(
+            "هشدار: تعداد نهایی با مجموع مورد انتظار برابر نیست؛ "
+            "دیتابیس را بررسی کن."
+        )
+
+    if errors:
+        print("\nجزئیات خطاها:")
+        for error in errors:
+            print(f"- {error}")
 
     return added, skipped, errors
 
@@ -503,50 +945,38 @@ def import_to_database(items):
 # اجرای اصلی
 # ==========================================================
 
-def main():
+def main() -> None:
+    print("=" * 65)
+    print("کتابخانه شهید بهشتی | ورود گروهی کتاب و رسانه")
+    print("PDF فارسی و انگلیسی | کتاب صوتی چندقسمتی فارسی")
+    print("=" * 65)
 
-    print("=" * 60)
-    print("کتابخانه شهید بهشتی")
-    print("مدرسه استعدادهای درخشان شهید بهشتی")
-    print("ناحیه ۲ شهرری - متوسطه اول")
-    print("سیستم ورود گروهی کتاب و رسانه")
-    print("=" * 60)
+    print(f"مسیر پروژه: {BASE_DIR}")
+    print(f"تعداد آیتم‌های تعریف‌شده: {len(MEDIA_LIST)}")
 
-    print(f"\nمسیر پروژه: {BASE_DIR}")
-    print(f"مسیر دیتابیس: {DB_PATH}")
-
-    if not ASSETS_DIR.exists():
-        print("\nخطا: پوشه assets پیدا نشد.")
+    if not MEDIA_LIST:
+        print(
+            "\nفهرست MEDIA_LIST خالی است؛ "
+            "کتاب‌های قبلی از کد حذف شده‌اند."
+        )
+        print(
+            "نمونه ساختارها را در ابتدای فایل ببین "
+            "و کتاب‌های جدید را اضافه کن."
+        )
         return
-
-    ensure_folders()
-
-    print(f"\nتعداد آیتم‌ها: {len(MEDIA_LIST)}")
 
     try:
         added, skipped, errors = import_to_database(MEDIA_LIST)
-
     except Exception as exc:
         print("\nخطای اصلی اجرای برنامه:")
         print(str(exc))
         traceback.print_exc()
         return
 
-    print("\n" + "=" * 60)
-    print("نتیجه نهایی عملیات")
-    print("=" * 60)
-
-    print(f"موفق: {added}")
-    print(f"تکراری: {skipped}")
-    print(f"ناموفق: {len(errors)}")
+    print("\nعملیات ورود گروهی پایان یافت.")
 
     if errors:
-        print("\nجزئیات خطاها:")
-
-        for error in errors:
-            print(f"- {error}")
-
-    print("\nعملیات به پایان رسید.")
+        print("برای جزئیات، پیام‌های خطای بالا را بررسی کن.")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 class DiceBearAvatar extends StatelessWidget {
   final String seed;
   final String style;
+  final String? imageUrl;
   final double size;
   final bool withBorder;
   final VoidCallback? onTap;
@@ -11,6 +12,7 @@ class DiceBearAvatar extends StatelessWidget {
     super.key,
     required this.seed,
     this.style = 'adventurer',
+    this.imageUrl,
     this.size = 80,
     this.withBorder = true,
     this.onTap,
@@ -69,7 +71,23 @@ class DiceBearAvatar extends StatelessWidget {
         ],
       ),
       child: ClipOval(
-        child: Image.network(
+        child: (imageUrl != null && imageUrl!.trim().isNotEmpty)
+            ? Image.network(
+          imageUrl!,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _buildGeneratedAvatar(scheme),
+        )
+            : _buildGeneratedAvatar(scheme),
+      ),
+    );
+
+    if (onTap == null) return avatar;
+    return GestureDetector(onTap: onTap, child: avatar);
+  }
+
+  Widget _buildGeneratedAvatar(ColorScheme scheme) => Image.network(
           _url,
           width: size,
           height: size,
@@ -92,11 +110,5 @@ class DiceBearAvatar extends StatelessWidget {
             size: size * 0.55,
             color: scheme.primary,
           ),
-        ),
-      ),
-    );
-
-    if (onTap == null) return avatar;
-    return GestureDetector(onTap: onTap, child: avatar);
-  }
+        );
 }

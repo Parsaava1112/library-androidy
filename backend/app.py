@@ -56,13 +56,19 @@ from flask import (
     send_from_directory,
     abort,
     render_template,
+    redirect,
+    url_for,
+    session,
+    flash,
 )
 
 from flask_cors import CORS
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.utils import secure_filename
-from sqlalchemy import distinct, inspect, text
+from werkzeug.security import check_password_hash
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+from sqlalchemy import distinct, inspect, text, func
 
 from config import (
     UPLOAD_FOLDER,
@@ -96,13 +102,24 @@ from ai.ai_service import CloudflareLibraryAI
 app = Flask(__name__)
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["SECRET_KEY"] = os.getenv(
-    "SECRET_KEY",
-    "development-only-change-me"
-)
+# Never use a known, hard-coded session-signing key. If the deployment has
+# not configured SECRET_KEY yet, use an ephemeral key and warn the operator;
+# sessions will be invalidated on restart until a persistent key is configured.
+_secret_key = os.getenv("SECRET_KEY", "").strip()
+if not _secret_key:
+    _secret_key = secrets.token_urlsafe(64)
+    app.logger.warning(
+        "SECRET_KEY is not configured; using a temporary key. "
+        "Set a persistent random SECRET_KEY in backend/.env."
+    )
+app.config["SECRET_KEY"] = _secret_key
 app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URI
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "false").strip().lower() in {"1", "true", "yes"}
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 
 
 # ==========================================================
@@ -203,6 +220,7 @@ def migrate_auth_and_book_text_schema():
                     role_expr,
                     "avatar_seed" if "avatar_seed" in cols else "NULL",
                     "avatar_style" if "avatar_style" in cols else "NULL",
+                    "avatar_url" if "avatar_url" in cols else "NULL",
                     "bio" if "bio" in cols else "NULL",
                     "theme_preference" if "theme_preference" in cols else "NULL",
                     "created_at" if "created_at" in cols else "NULL",
@@ -219,6 +237,7 @@ def migrate_auth_and_book_text_schema():
                         role VARCHAR(20) NOT NULL DEFAULT 'user',
                         avatar_seed VARCHAR(100),
                         avatar_style VARCHAR(50),
+                        avatar_url VARCHAR(500),
                         bio TEXT,
                         theme_preference VARCHAR(20),
                         created_at DATETIME
@@ -309,6 +328,13 @@ def migrate_auth_and_book_text_schema():
                             "ALTER TABLE users DROP COLUMN national_code"
                         )
                     )
+
+    # Add a custom profile-photo URL without rebuilding or losing existing users.
+    if "users" in tables:
+        user_cols = {c["name"] for c in inspect(db.engine).get_columns("users")}
+        if "avatar_url" not in user_cols:
+            with db.engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(500)"))
 
     if "books" in tables:
         cols = {
@@ -436,7 +462,7 @@ APP_INFO = {
 # پوشه‌های آپلود
 # ==========================================================
 
-for folder in ["books", "audio", "covers", "summaries"]:
+for folder in ["books", "audio", "covers", "summaries", "avatars"]:
     os.makedirs(
         os.path.join(UPLOAD_FOLDER, folder),
         exist_ok=True
@@ -600,6 +626,86 @@ def admin_required(fn):
     return wrapper
 
 
+def _admin_csrf_token():
+    token = session.get("_admin_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_admin_csrf_token"] = token
+    return token
+
+
+app.jinja_env.globals["admin_csrf_token"] = _admin_csrf_token
+
+
+def _valid_admin_csrf():
+    supplied = request.form.get("csrf_token", "")
+    expected = session.get("_admin_csrf_token", "")
+    return bool(expected and supplied and hmac.compare_digest(expected, supplied))
+
+
+def _user_token_serializer():
+    return URLSafeTimedSerializer(
+        app.config["SECRET_KEY"],
+        salt="shahid-library-user-auth-v1",
+    )
+
+
+def _create_user_token(user):
+    return _user_token_serializer().dumps({"user_id": int(user.id)})
+
+
+def _verified_user_id():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization[7:].strip()
+    if not token:
+        return None
+    try:
+        payload = _user_token_serializer().loads(token, max_age=60 * 60 * 24 * 30)
+        user_id = int(payload.get("user_id"))
+        return user_id if db.session.get(User, user_id) else None
+    except (BadSignature, SignatureExpired, TypeError, ValueError, AttributeError):
+        return None
+
+
+def user_required(fn):
+    """Require a signed, time-limited user token for user-owned uploads."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        authenticated_id = _verified_user_id()
+        if authenticated_id is None:
+            return jsonify({"error": "برای این عملیات ابتدا وارد حساب کاربری شوید."}), 401
+        requested_id = kwargs.get("user_id")
+        if requested_id is not None and int(requested_id) != authenticated_id:
+            return jsonify({"error": "اجازه تغییر پروفایل کاربر دیگری را ندارید."}), 403
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def admin_web_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("admin_authenticated"):
+            return redirect(url_for("admin_login", next=request.path))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def _is_admin_password_valid(password):
+    configured_hash = os.getenv("ADMIN_PASSWORD_HASH", "").strip()
+    configured_password = os.getenv("ADMIN_PASSWORD", "")
+    if configured_hash:
+        try:
+            return check_password_hash(configured_hash, password)
+        except (ValueError, TypeError):
+            app.logger.exception("Invalid ADMIN_PASSWORD_HASH configuration")
+            return False
+    if configured_password:
+        return hmac.compare_digest(configured_password, password)
+    return False
+
+
 # ==========================================================
 # ۰. صفحه دانلود اپلیکیشن
 # ==========================================================
@@ -713,7 +819,8 @@ def register():
 
     return jsonify({
         "message": "ثبت‌نام موفق بود",
-        "user": user.to_dict()
+        "user": user.to_dict(),
+        "token": _create_user_token(user),
     }), 201
 
 
@@ -740,7 +847,8 @@ def login():
 
     return jsonify({
         "message": "ورود موفق",
-        "user": user.to_dict()
+        "user": user.to_dict(),
+        "token": _create_user_token(user),
     }), 200
 
 
@@ -763,12 +871,14 @@ def update_user(user_id):
 
     user = User.query.get_or_404(user_id)
     data = request.get_json(silent=True) or {}
+    previous_avatar_url = user.avatar_url
 
     for field in (
         "name",
         "bio",
         "avatar_seed",
         "avatar_style",
+        "avatar_url",
         "theme_preference"
     ):
         if field in data:
@@ -776,10 +886,83 @@ def update_user(user_id):
 
     db.session.commit()
 
+    if (
+        previous_avatar_url
+        and previous_avatar_url.startswith("/api/avatars/")
+        and user.avatar_url != previous_avatar_url
+    ):
+        previous_name = os.path.basename(previous_avatar_url)
+        previous_path = os.path.join(UPLOAD_FOLDER, "avatars", previous_name)
+        if os.path.isfile(previous_path):
+            try:
+                os.remove(previous_path)
+            except OSError:
+                app.logger.warning("Could not remove cleared avatar for user %s", user.id)
+
     return jsonify({
         "message": "پروفایل بروزرسانی شد",
         "user": user.to_dict()
     }), 200
+
+
+@app.route("/api/users/<int:user_id>/avatar", methods=["POST"])
+@limiter.limit("10 per minute")
+@user_required
+def upload_user_avatar(user_id):
+    user = User.query.get_or_404(user_id)
+    uploaded = request.files.get("file") or request.files.get("avatar")
+    if not uploaded or not uploaded.filename:
+        return jsonify({"error": "تصویری انتخاب نشده است"}), 400
+    extension = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
+    if extension not in {"jpg", "jpeg", "png", "webp", "jfif"} or not allowed_image(uploaded.filename):
+        return jsonify({"error": "فرمت تصویر باید JPG، PNG یا WEBP باشد"}), 400
+    if not valid_image_signature(uploaded):
+        return jsonify({"error": "محتوای فایل تصویر معتبر نیست"}), 400
+    uploaded.stream.seek(0, os.SEEK_END)
+    size = uploaded.stream.tell()
+    uploaded.stream.seek(0)
+    if size <= 0 or size > 5 * 1024 * 1024:
+        return jsonify({"error": "حجم تصویر باید کمتر از ۵ مگابایت باشد"}), 400
+
+    safe_extension = "jpg" if extension == "jpeg" else extension
+    filename = f"user_{user.id}_{uuid.uuid4().hex}.{safe_extension}"
+    avatar_dir = os.path.join(UPLOAD_FOLDER, "avatars")
+    os.makedirs(avatar_dir, exist_ok=True)
+    target = os.path.join(avatar_dir, filename)
+    uploaded.save(target)
+
+    old_url = user.avatar_url
+    user.avatar_url = f"/api/avatars/{filename}"
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        try:
+            os.remove(target)
+        except OSError:
+            app.logger.exception("Failed to clean an unsuccessful avatar upload")
+        raise
+
+    if old_url and old_url.startswith("/api/avatars/"):
+        old_name = os.path.basename(old_url)
+        old_path = os.path.join(avatar_dir, old_name)
+        if os.path.isfile(old_path) and old_path != target:
+            try:
+                os.remove(old_path)
+            except OSError:
+                app.logger.warning("Could not remove previous avatar for user %s", user.id)
+
+    return jsonify({"message": "تصویر پروفایل ذخیره شد", "user": user.to_dict()}), 201
+
+
+@app.route("/api/avatars/<path:filename>", methods=["GET"])
+def serve_user_avatar(filename):
+    avatar_root = os.path.realpath(os.path.join(UPLOAD_FOLDER, "avatars"))
+    safe_name = os.path.basename(filename)
+    path = os.path.realpath(os.path.join(avatar_root, safe_name))
+    if os.path.commonpath([avatar_root, path]) != avatar_root or not os.path.isfile(path):
+        abort(404)
+    return send_from_directory(avatar_root, safe_name, conditional=True, max_age=86400)
 
 
 # ==========================================================
@@ -1218,8 +1401,8 @@ def upload_file():
 @limiter.limit("10 per minute")
 def upload_book_summary_pdf(book_id):
     book = db.session.get(Book, book_id)
-    if not book or book.type == "video":
-        return jsonify({"error": "کتاب پیدا نشد"}), 404
+    if not book or book.type != "pdf":
+        return jsonify({"error": "خلاصه فقط برای کتاب‌های متنی قابل ثبت است؛ کتاب صوتی به خلاصه نیاز ندارد."}), 400
 
     uploaded = request.files.get("file") or request.files.get("summary")
     if not uploaded or not uploaded.filename:
@@ -1271,8 +1454,8 @@ def upload_book_summary_pdf(book_id):
 @app.route("/api/books/<int:book_id>/summary-pdf", methods=["GET"])
 def get_book_summary_pdf(book_id):
     book = db.session.get(Book, book_id)
-    if not book or not book.summary_pdf_path:
-        return jsonify({"error": "برای این کتاب هنوز PDF خلاصه بارگذاری نشده است"}), 404
+    if not book or book.type != "pdf" or not book.summary_pdf_path:
+        return jsonify({"error": "برای این کتاب فایل خلاصه‌ای در دسترس نیست"}), 404
     path = os.path.realpath(book.summary_pdf_path)
     summary_root = os.path.realpath(os.path.join(UPLOAD_FOLDER, "summaries"))
     if os.path.commonpath([summary_root, path]) != summary_root or not os.path.isfile(path):
@@ -2167,6 +2350,291 @@ def save_server_reading_progress():
     item.updated_at = datetime.utcnow()
     db.session.commit()
     return jsonify({"message": "پیشرفت ذخیره شد", "is_completed": item.is_completed}), 200
+
+
+# ==========================================================
+# پنل وب کتابدار
+# ==========================================================
+
+@app.route("/admin/login", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
+def admin_login():
+    if session.get("admin_authenticated"):
+        return redirect(url_for("admin_dashboard"))
+    if request.method == "POST":
+        if not _valid_admin_csrf():
+            flash("درخواست نامعتبر است؛ صفحه را تازه‌سازی کنید.", "error")
+            return render_template("admin_login.html"), 400
+        username = str(request.form.get("username", "")).strip()
+        password = str(request.form.get("password", ""))
+        expected_username = os.getenv("ADMIN_USERNAME", "Admin").strip()
+        if not os.getenv("ADMIN_PASSWORD", "").strip() and not os.getenv("ADMIN_PASSWORD_HASH", "").strip():
+            flash("رمز مدیر روی سرور تنظیم نشده است. متغیر ADMIN_PASSWORD یا ADMIN_PASSWORD_HASH را تنظیم کنید.", "error")
+        elif hmac.compare_digest(username, expected_username) and _is_admin_password_valid(password):
+            session.clear()
+            session.permanent = True
+            session["admin_authenticated"] = True
+            session["admin_username"] = expected_username
+            session["_admin_csrf_token"] = secrets.token_urlsafe(32)
+            return redirect(url_for("admin_dashboard"))
+        else:
+            flash("نام کاربری یا رمز عبور صحیح نیست.", "error")
+    return render_template("admin_login.html")
+
+
+@app.route("/admin/logout", methods=["POST"])
+@admin_web_required
+def admin_logout():
+    if not _valid_admin_csrf():
+        abort(400)
+    session.clear()
+    return redirect(url_for("admin_login"))
+
+
+@app.route("/admin")
+@admin_web_required
+def admin_dashboard():
+    users = User.query.order_by(User.created_at.desc()).all()
+    books = Book.query.filter(Book.type != "video").order_by(Book.created_at.desc()).all()
+
+    activity_rows = db.session.query(
+        UserActivity.user_id,
+        func.coalesce(func.sum(UserActivity.reading_seconds), 0).label("total_seconds"),
+        func.max(UserActivity.last_activity).label("last_activity"),
+        func.count(UserActivity.id).label("activity_count"),
+    ).group_by(UserActivity.user_id).all()
+    activity_by_user = {row.user_id: row for row in activity_rows}
+
+    progress_rows = (
+        db.session.query(UserBookProgress, Book)
+        .join(Book, Book.id == UserBookProgress.book_id)
+        .order_by(UserBookProgress.updated_at.desc())
+        .all()
+    )
+    progress_by_user = {}
+    for progress, book in progress_rows:
+        progress_by_user.setdefault(progress.user_id, []).append({
+            "title": book.title,
+            "current_page": progress.current_page,
+            "total_pages": progress.total_pages,
+            "is_completed": progress.is_completed,
+            "updated_at": progress.updated_at,
+        })
+
+    reading_rows = db.session.query(
+        UserActivity.user_id,
+        UserActivity.book_id,
+        func.coalesce(func.sum(UserActivity.reading_seconds), 0).label("seconds"),
+    ).group_by(UserActivity.user_id, UserActivity.book_id).all()
+    book_map = {book.id: book.title for book in books}
+    reading_by_user = {}
+    for row in reading_rows:
+        reading_by_user.setdefault(row.user_id, []).append({
+            "title": book_map.get(row.book_id, "مطالعه عمومی"),
+            "seconds": int(row.seconds or 0),
+        })
+
+    user_rows = []
+    for user in users:
+        activity = activity_by_user.get(user.id)
+        user_rows.append({
+            "user": user,
+            "total_seconds": int(activity.total_seconds or 0) if activity else 0,
+            "last_activity": activity.last_activity if activity else None,
+            "activities": reading_by_user.get(user.id, []),
+            "progress": progress_by_user.get(user.id, []),
+        })
+
+    total_seconds = sum(row["total_seconds"] for row in user_rows)
+    return render_template(
+        "admin_dashboard.html",
+        users=user_rows,
+        books=books,
+        user_count=len(users),
+        book_count=len(books),
+        total_seconds=total_seconds,
+        admin_username=session.get("admin_username", "Admin"),
+    )
+
+
+def _save_admin_cover(uploaded):
+    if not uploaded or not uploaded.filename:
+        return None, None
+    if not allowed_image(uploaded.filename) or not valid_image_signature(uploaded):
+        raise ValueError("فایل کاور باید تصویر معتبر JPG، PNG یا WEBP باشد")
+    ext = uploaded.filename.rsplit(".", 1)[-1].lower()
+    filename = f"{uuid.uuid4().hex}.{ext}"
+    path = os.path.join(UPLOAD_FOLDER, "covers", filename)
+    uploaded.save(path)
+    return path, f"/api/covers/{filename}"
+
+
+def _extract_pdf_text(path, max_pages=500, max_chars=500000):
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(path, strict=False)
+        chunks = []
+        total = 0
+        for page in reader.pages[:max_pages]:
+            chunk = (page.extract_text() or "").strip()
+            if chunk:
+                chunks.append(chunk)
+                total += len(chunk)
+            if total >= max_chars:
+                break
+        return "\n\n".join(chunks)[:max_chars]
+    except Exception as exc:
+        app.logger.warning("PDF text extraction failed for %s: %s", os.path.basename(path), type(exc).__name__)
+        return ""
+
+
+@app.route("/admin/books/create", methods=["POST"])
+@admin_web_required
+def admin_create_book():
+    if not _valid_admin_csrf():
+        abort(400)
+    title = str(request.form.get("title", "")).strip()
+    author = str(request.form.get("author", "")).strip()
+    description = str(request.form.get("description", "")).strip()
+    category = str(request.form.get("category", "")).strip()
+    language = request.form.get("language", "fa").strip().lower()
+    level = str(request.form.get("level", "")).strip() or None
+    book_type = request.form.get("book_type", "pdf").strip().lower()
+    if not title or len(title) > 200:
+        flash("عنوان کتاب الزامی است و باید کمتر از ۲۰۰ نویسه باشد.", "error")
+        return redirect(url_for("admin_dashboard"))
+    if language not in {"fa", "en"} or book_type not in {"pdf", "audio"}:
+        flash("نوع یا زبان کتاب نامعتبر است.", "error")
+        return redirect(url_for("admin_dashboard"))
+
+    created_paths = []
+    try:
+        cover_path, cover_url = _save_admin_cover(request.files.get("cover"))
+        if cover_path:
+            created_paths.append(cover_path)
+
+        if book_type == "pdf":
+            uploaded = request.files.get("book_file")
+            if not uploaded or not uploaded.filename:
+                raise ValueError("فایل PDF کتاب متنی را انتخاب کنید.")
+            extension = uploaded.filename.rsplit(".", 1)[-1].lower()
+            if extension != "pdf" or not valid_media_signature(uploaded, "pdf"):
+                raise ValueError("فایل کتاب باید PDF معتبر باشد.")
+            filename = f"{uuid.uuid4().hex}_{secure_filename(uploaded.filename)}"
+            file_path = os.path.join(UPLOAD_FOLDER, "books", filename)
+            uploaded.save(file_path)
+            created_paths.append(file_path)
+            file_size = os.path.getsize(file_path)
+            book = Book(
+                title=title, author=author, description=description,
+                extracted_text=_extract_pdf_text(file_path),
+                cover_url=cover_url, cover_path=cover_path,
+                file_url=f"/api/download/books/{filename}", file_path=file_path,
+                file_size=file_size, type="pdf", category=category,
+                language=language, level=level,
+            )
+            db.session.add(book)
+            db.session.flush()
+
+            summary_file = request.files.get("summary_file")
+            if summary_file and summary_file.filename:
+                if not valid_media_signature(summary_file, "pdf") or not summary_file.filename.lower().endswith(".pdf"):
+                    raise ValueError("فایل خلاصه باید PDF معتبر باشد.")
+                summary_name = f"book_{book.id}_{uuid.uuid4().hex}.pdf"
+                summary_path = os.path.join(UPLOAD_FOLDER, "summaries", summary_name)
+                summary_file.save(summary_path)
+                created_paths.append(summary_path)
+                book.summary_pdf_path = summary_path
+                book.summary_text = _extract_pdf_text(summary_path, max_pages=120, max_chars=100000)
+            db.session.commit()
+            flash(f"کتاب متنی «{title}» با موفقیت اضافه شد.", "success")
+
+        else:
+            audio_files = [f for f in request.files.getlist("audio_files") if f and f.filename]
+            if not audio_files:
+                raise ValueError("حداقل یک فایل صوتی برای کتاب انتخاب کنید.")
+            book = Book(
+                title=title, author=author, description=description,
+                cover_url=cover_url, cover_path=cover_path,
+                file_url=None, file_path=None, file_size=0,
+                type="audio", category=category or "کتاب صوتی",
+                language=language, level=level,
+            )
+            db.session.add(book)
+            db.session.flush()
+            total_size = 0
+            allowed_audio = {"mp3", "wav", "ogg"}
+            for index, audio_file in enumerate(audio_files, start=1):
+                extension = audio_file.filename.rsplit(".", 1)[-1].lower() if "." in audio_file.filename else ""
+                if extension not in allowed_audio or not valid_media_signature(audio_file, extension):
+                    raise ValueError(f"فرمت فایل صوتی قسمت {index} معتبر نیست؛ MP3، WAV یا OGG مجاز است.")
+                safe_name = secure_filename(audio_file.filename) or f"episode_{index}.{extension}"
+                filename = f"{uuid.uuid4().hex}_{safe_name}"
+                file_path = os.path.join(UPLOAD_FOLDER, "audio", filename)
+                audio_file.save(file_path)
+                created_paths.append(file_path)
+                size = os.path.getsize(file_path)
+                total_size += size
+                episode = AudioEpisode(
+                    book_id=book.id, episode_number=index,
+                    title=f"قسمت {index}", description="",
+                    file_url=f"/api/audio-episodes/pending/file", file_path=file_path,
+                    file_size=size, duration_seconds=0,
+                )
+                db.session.add(episode)
+                db.session.flush()
+                episode.file_url = f"/api/audio-episodes/{episode.id}/file"
+            book.file_size = total_size
+            db.session.commit()
+            flash(f"کتاب صوتی «{title}» با {len(audio_files)} قسمت اضافه شد.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        for path in created_paths:
+            try:
+                if os.path.isfile(path): os.remove(path)
+            except OSError:
+                app.logger.warning("Could not clean failed admin upload: %s", path)
+        flash(str(exc), "error")
+    except Exception:
+        db.session.rollback()
+        for path in created_paths:
+            try:
+                if os.path.isfile(path): os.remove(path)
+            except OSError:
+                app.logger.warning("Could not clean failed admin upload: %s", path)
+        app.logger.exception("Admin book creation failed")
+        flash("خطا در ثبت کتاب. گزارش خطا در لاگ سرور ثبت شد.", "error")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/books/<int:book_id>/summary", methods=["POST"])
+@admin_web_required
+def admin_upload_summary(book_id):
+    if not _valid_admin_csrf():
+        abort(400)
+    book = Book.query.get_or_404(book_id)
+    if book.type != "pdf":
+        flash("برای کتاب صوتی خلاصه لازم نیست و امکان افزودن آن وجود ندارد.", "error")
+        return redirect(url_for("admin_dashboard"))
+    uploaded = request.files.get("summary_file")
+    if not uploaded or not uploaded.filename:
+        flash("فایل خلاصه را انتخاب کنید.", "error")
+        return redirect(url_for("admin_dashboard"))
+    if not uploaded.filename.lower().endswith(".pdf") or not valid_media_signature(uploaded, "pdf"):
+        flash("فایل خلاصه باید PDF معتبر باشد.", "error")
+        return redirect(url_for("admin_dashboard"))
+    name = f"book_{book.id}_{uuid.uuid4().hex}.pdf"
+    path = os.path.join(UPLOAD_FOLDER, "summaries", name)
+    uploaded.save(path)
+    old_path = book.summary_pdf_path
+    book.summary_pdf_path = path
+    book.summary_text = _extract_pdf_text(path, max_pages=120, max_chars=100000)
+    db.session.commit()
+    if old_path and os.path.isfile(old_path):
+        try: os.remove(old_path)
+        except OSError: app.logger.warning("Could not remove replaced summary %s", old_path)
+    flash(f"خلاصه کتاب «{book.title}» ثبت شد.", "success")
+    return redirect(url_for("admin_dashboard"))
 
 
 # ==========================================================

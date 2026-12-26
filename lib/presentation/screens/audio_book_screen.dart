@@ -50,8 +50,13 @@ class _AudioBookScreenState extends State<AudioBookScreen> {
     final verified = <AudioEpisode>[];
     for (final episode in episodes) {
       var localPath = episode.filePath;
-      if (localPath.isNotEmpty && !await File(localPath).exists()) {
+      if (localPath.isNotEmpty &&
+          !await DownloadService().isValidAudioFile(
+            localPath,
+            episode.fileExtension,
+          )) {
         localPath = '';
+        await DBHelper.updateAudioEpisodeDownload(episode.serverId, '');
       }
       verified.add(episode.copyWith(filePath: localPath));
     }
@@ -89,7 +94,11 @@ class _AudioBookScreenState extends State<AudioBookScreen> {
     var failed = 0;
     for (var i = 0; i < _episodes.length; i++) {
       final episode = _episodes[i];
-      if (episode.isDownloaded && await File(episode.filePath).exists()) {
+      if (episode.isDownloaded &&
+          await DownloadService().isValidAudioFile(
+            episode.filePath,
+            episode.fileExtension,
+          )) {
         _completedDownloads++;
         continue;
       }
@@ -180,11 +189,21 @@ class _AudioBookScreenState extends State<AudioBookScreen> {
     );
   }
 
-  void _playEpisode(int index) {
+  Future<void> _playEpisode(int index) async {
+    if (index < 0 || index >= _episodes.length) return;
     final episode = _episodes[index];
-    if (!episode.isDownloaded) {
+    final valid = episode.isDownloaded &&
+        await DownloadService().isValidAudioFile(
+          episode.filePath,
+          episode.fileExtension,
+        );
+    if (!mounted) return;
+    if (!valid) {
+      setState(() => _episodes[index] = episode.copyWith(filePath: ''));
+      await DBHelper.updateAudioEpisodeDownload(episode.serverId, '');
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('ابتدا این قسمت را دریافت کنید.', style: GoogleFonts.vazirmatn())),
+        SnackBar(content: Text('فایل این قسمت خراب یا ناقص است؛ آن را دوباره دریافت کنید.', style: GoogleFonts.vazirmatn())),
       );
       return;
     }

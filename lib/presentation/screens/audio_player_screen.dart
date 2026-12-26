@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -7,6 +9,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/models/audio_episode_model.dart';
 import '../../data/models/book_model.dart';
+import '../../services/api_service.dart';
+import '../../core/services/download_service.dart';
 
 class AudioPlayerScreen extends StatefulWidget {
   final BookModel book;
@@ -30,6 +34,11 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<PlayerState>? _stateSub;
   StreamSubscription<ProcessingState>? _processingSub;
+  StreamSubscription<PlayerException>? _errorSub;
+  Timer? _listenFlushTimer;
+  DateTime? _playSegmentStartedAt;
+  int _pendingListenSeconds = 0;
+  bool _flushingListenTime = false;
 
   late int _currentIndex;
   Duration _duration = Duration.zero;
@@ -37,7 +46,9 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   bool _isPlaying = false;
   bool _isLoading = true;
   bool _autoAdvancing = false;
+  bool _closing = false;
   double _speed = 1;
+  String? _playbackError;
 
   AudioEpisode get _currentEpisode => widget.episodes[_currentIndex];
 
@@ -46,6 +57,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     super.initState();
     _player = AudioPlayer();
     _currentIndex = widget.initialIndex.clamp(0, widget.episodes.length - 1).toInt();
+
     _durationSub = _player.durationStream.listen((duration) {
       if (mounted) setState(() => _duration = duration ?? Duration.zero);
     });
@@ -54,49 +66,159 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     });
     _stateSub = _player.playerStateStream.listen((state) {
       if (mounted) setState(() => _isPlaying = state.playing);
+      _updateListeningClock(state.playing);
     });
     _processingSub = _player.processingStateStream.listen((state) {
-      if (state == ProcessingState.completed && !_autoAdvancing) {
+      if (state == ProcessingState.completed && !_autoAdvancing && !_closing) {
         if (_currentIndex < widget.episodes.length - 1) {
-          _autoAdvancing = true;
-          _playEpisode(_currentIndex + 1).whenComplete(() => _autoAdvancing = false);
-        } else {
-          _player.pause();
+          unawaited(_advanceToNextEpisode());
+        } else if (mounted) {
+          setState(() => _isPlaying = false);
         }
       }
     });
-    _loadCurrentEpisode(autoPlay: true);
+    _errorSub = _player.errorStream.listen(_handlePlayerError);
+    unawaited(_configureAndLoad());
+  }
+
+  void _updateListeningClock(bool playing) {
+    if (playing) {
+      _playSegmentStartedAt ??= DateTime.now();
+      _listenFlushTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        _collectListeningSeconds();
+        unawaited(_flushListeningTime());
+      });
+    } else {
+      _collectListeningSeconds();
+      _listenFlushTimer?.cancel();
+      _listenFlushTimer = null;
+      unawaited(_flushListeningTime());
+    }
+  }
+
+  void _collectListeningSeconds() {
+    final startedAt = _playSegmentStartedAt;
+    if (startedAt == null) return;
+    final elapsed = DateTime.now().difference(startedAt).inSeconds;
+    if (elapsed > 0) {
+      _pendingListenSeconds += elapsed;
+      _playSegmentStartedAt = DateTime.now();
+    }
+  }
+
+  Future<void> _flushListeningTime() async {
+    if (_flushingListenTime || _pendingListenSeconds <= 0) return;
+    _flushingListenTime = true;
+    final seconds = _pendingListenSeconds;
+    _pendingListenSeconds = 0;
+    try {
+      final user = await ApiService.getCurrentUser();
+      final serverBookId = widget.book.serverId ?? _currentEpisode.bookServerId;
+      if (user?.id != null && serverBookId > 0) {
+        await ApiService.recordActivity(
+          userId: user!.id!,
+          bookId: serverBookId,
+          localBookId: widget.book.id,
+          action: 'listen',
+          seconds: seconds,
+        );
+      }
+    } catch (error) {
+      // Do not fail playback if reading statistics cannot be synchronized.
+      debugPrint('Could not record listening time: $error');
+      _pendingListenSeconds += seconds;
+    } finally {
+      _flushingListenTime = false;
+      if (_pendingListenSeconds > 0 && !_isPlaying) {
+        unawaited(_flushListeningTime());
+      }
+    }
+  }
+
+  Future<void> _configureAndLoad() async {
+    try {
+      final audioSession = await AudioSession.instance;
+      await audioSession.configure(AudioSessionConfiguration.music());
+    } catch (error) {
+      // Audio focus configuration is platform-dependent; local playback may still work.
+      debugPrint('Audio session configuration warning: $error');
+    }
+    await _loadCurrentEpisode(autoPlay: true);
+  }
+
+  void _handlePlayerError(PlayerException error) {
+    debugPrint('Audio playback error ${error.code}: ${error.message}');
+    if (!mounted || _closing) return;
+    final message = error.message?.trim().isNotEmpty == true
+        ? error.message!
+        : 'فایل صوتی قابل پخش نیست.';
+    setState(() {
+      _playbackError = message;
+      _isPlaying = false;
+      _isLoading = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('خطای پخش: $message', style: GoogleFonts.vazirmatn())),
+    );
   }
 
   Future<void> _loadCurrentEpisode({bool autoPlay = false}) async {
-    if (!mounted || widget.episodes.isEmpty) return;
+    if (!mounted || widget.episodes.isEmpty || _closing) return;
     setState(() {
       _isLoading = true;
+      _playbackError = null;
       _position = Duration.zero;
       _duration = Duration.zero;
+      _isPlaying = false;
     });
+
     try {
       final episode = _currentEpisode;
-      if (episode.filePath.isEmpty) {
-        throw StateError('این قسمت روی دستگاه دریافت نشده است.');
+      final localPath = episode.filePath.trim();
+      if (localPath.isEmpty) {
+        throw StateError('این قسمت هنوز روی دستگاه دریافت نشده است. ابتدا آن را دانلود کنید.');
       }
+      final localFile = File(localPath);
+      if (!await localFile.exists()) {
+        throw StateError('فایل دانلودشده پیدا نشد؛ این قسمت را دوباره دانلود کنید.');
+      }
+      if (await localFile.length() <= 0) {
+        throw StateError('فایل صوتی خالی است؛ آن را حذف و دوباره دانلود کنید.');
+      }
+      if (!await DownloadService().isValidAudioFile(
+        localPath,
+        episode.fileExtension,
+      )) {
+        throw StateError('فایل صوتی ناقص یا خراب است؛ آن را دوباره دانلود کنید.');
+      }
+
+      await _player.stop();
       await _player.setAudioSource(
         AudioSource.file(
-          episode.filePath,
+          localPath,
           tag: MediaItem(
-            id: episode.serverId.toString(),
+            id: 'episode-${episode.serverId}',
             title: episode.title,
             album: widget.book.title,
-            artist: widget.book.author,
+            artist: widget.book.author.isEmpty ? 'کتابخانه شهید بهشتی' : widget.book.author,
           ),
         ),
+        initialPosition: Duration.zero,
+        preload: true,
       );
-      if (autoPlay) unawaited(_player.play());
-    } catch (e) {
-      debugPrint('Audio player error: $e');
+      await _player.setSpeed(_speed);
+      if (autoPlay) unawaited(_playSafely());
+    } on PlayerException catch (error) {
+      _handlePlayerError(error);
+    } catch (error, stackTrace) {
+      debugPrint('Unable to prepare audio episode: $error\n$stackTrace');
       if (mounted) {
+        setState(() {
+          _playbackError = error.toString();
+          _isPlaying = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('پخش این قسمت ممکن نیست: $e', style: GoogleFonts.vazirmatn())),
+          SnackBar(content: Text('آماده‌سازی پخش انجام نشد: $error', style: GoogleFonts.vazirmatn())),
         );
       }
     } finally {
@@ -104,38 +226,84 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     }
   }
 
+  Future<void> _playSafely() async {
+    try {
+      await _player.play();
+    } on PlayerException catch (error) {
+      _handlePlayerError(error);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _playbackError = error.toString();
+        _isPlaying = false;
+      });
+      debugPrint('Audio play command failed: $error');
+    }
+  }
+
+  Future<void> _advanceToNextEpisode() async {
+    if (_autoAdvancing || _currentIndex >= widget.episodes.length - 1) return;
+    _autoAdvancing = true;
+    try {
+      await _playEpisode(_currentIndex + 1);
+    } finally {
+      _autoAdvancing = false;
+    }
+  }
+
   Future<void> _playEpisode(int index) async {
-    if (index < 0 || index >= widget.episodes.length) return;
-    setState(() => _currentIndex = index);
+    if (index < 0 || index >= widget.episodes.length || _closing) return;
+    if (mounted) setState(() => _currentIndex = index);
     await _loadCurrentEpisode(autoPlay: true);
   }
 
   Future<void> _togglePlay() async {
-    if (_isPlaying) {
-      await _player.pause();
-    } else {
-      if (_player.processingState == ProcessingState.idle) {
+    if (_isLoading || _closing) return;
+    try {
+      if (_isPlaying) {
+        await _player.pause();
+        return;
+      }
+      if (_player.processingState == ProcessingState.idle ||
+          _player.processingState == ProcessingState.completed ||
+          _playbackError != null) {
         await _loadCurrentEpisode(autoPlay: true);
       } else {
-        unawaited(_player.play());
+        unawaited(_playSafely());
+      }
+    } catch (error) {
+      debugPrint('Audio toggle failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تغییر وضعیت پخش انجام نشد: $error', style: GoogleFonts.vazirmatn())),
+        );
       }
     }
   }
 
   void _seekBy(int seconds) {
+    if (_duration <= Duration.zero || _isLoading) return;
     final next = _position + Duration(seconds: seconds);
     final bounded = next < Duration.zero ? Duration.zero : next;
     final target = bounded > _duration ? _duration : bounded;
-    _player.seek(target);
+    unawaited(_player.seek(target).catchError((error) {
+      debugPrint('Audio seek failed: $error');
+    }));
   }
 
   @override
   void dispose() {
+    _collectListeningSeconds();
+    _listenFlushTimer?.cancel();
+    _listenFlushTimer = null;
+    _closing = true;
+    unawaited(_flushListeningTime());
     _durationSub?.cancel();
     _positionSub?.cancel();
     _stateSub?.cancel();
     _processingSub?.cancel();
-    _player.dispose();
+    _errorSub?.cancel();
+    unawaited(_player.dispose());
     super.dispose();
   }
 
@@ -143,6 +311,8 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final episode = _currentEpisode;
+    final sliderMax = _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1.0;
+    final sliderValue = _position.inMilliseconds.toDouble().clamp(0.0, sliderMax).toDouble();
     return Scaffold(
       appBar: AppBar(
         title: Text('پخش کتاب صوتی', style: GoogleFonts.vazirmatn(fontWeight: FontWeight.bold)),
@@ -188,12 +358,21 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                 ),
               ]),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 20),
+            if (_playbackError != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(12)),
+                child: Text('پخش این قسمت با مشکل روبه‌رو شد. از دکمه پخش برای تلاش دوباره استفاده کنید.\n$_playbackError',
+                    style: GoogleFonts.vazirmatn(fontSize: 11, color: cs.onErrorContainer)),
+              ),
             Column(children: [
               Slider(
-                value: _position.inMilliseconds.toDouble().clamp(0.0, _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1.0).toDouble(),
-                max: _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1,
-                onChanged: _duration == Duration.zero ? null : (value) => _player.seek(Duration(milliseconds: value.round())),
+                value: sliderValue,
+                max: sliderMax,
+                onChanged: _duration == Duration.zero || _isLoading
+                    ? null
+                    : (value) => _player.seek(Duration(milliseconds: value.round())),
               ),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Text(_format(_position), style: GoogleFonts.vazirmatn(fontSize: 11, color: cs.onSurfaceVariant)),
@@ -202,45 +381,28 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
             ]),
             const SizedBox(height: 14),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _roundControl(
-                icon: Icons.skip_previous_rounded,
-                size: 34,
-                onPressed: _currentIndex > 0 ? () => _playEpisode(_currentIndex - 1) : null,
-                color: cs.onSurfaceVariant,
-              ),
-              const SizedBox(width: 14),
-              IconButton.filledTonal(
-                tooltip: '۱۵ ثانیه عقب',
-                iconSize: 30,
-                onPressed: () => _seekBy(-10),
-                icon: const Icon(Icons.replay_10_rounded),
-              ),
-              const SizedBox(width: 14),
+              _roundControl(icon: Icons.skip_previous_rounded, size: 34,
+                onPressed: _currentIndex > 0 && !_isLoading ? () => _playEpisode(_currentIndex - 1) : null, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(tooltip: '۱۰ ثانیه عقب', iconSize: 30,
+                onPressed: _isLoading ? null : () => _seekBy(-10), icon: const Icon(Icons.replay_10_rounded)),
+              const SizedBox(width: 8),
               Container(
                 decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [cs.primary, cs.tertiary]), boxShadow: [BoxShadow(color: cs.primary.withOpacity(.25), blurRadius: 16)]),
                 child: IconButton(
-                  iconSize: 42,
-                  color: Colors.white,
+                  iconSize: 42, color: Colors.white,
                   onPressed: _isLoading ? null : _togglePlay,
                   icon: _isLoading
                       ? const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
                       : Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
                 ),
               ),
-              const SizedBox(width: 14),
-              IconButton.filledTonal(
-                tooltip: '۱۵ ثانیه جلو',
-                iconSize: 30,
-                onPressed: () => _seekBy(10),
-                icon: const Icon(Icons.forward_10_rounded),
-              ),
-              const SizedBox(width: 14),
-              _roundControl(
-                icon: Icons.skip_next_rounded,
-                size: 34,
-                onPressed: _currentIndex < widget.episodes.length - 1 ? () => _playEpisode(_currentIndex + 1) : null,
-                color: cs.onSurfaceVariant,
-              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(tooltip: '۱۰ ثانیه جلو', iconSize: 30,
+                onPressed: _isLoading ? null : () => _seekBy(10), icon: const Icon(Icons.forward_10_rounded)),
+              const SizedBox(width: 8),
+              _roundControl(icon: Icons.skip_next_rounded, size: 34,
+                onPressed: _currentIndex < widget.episodes.length - 1 && !_isLoading ? () => _playEpisode(_currentIndex + 1) : null, color: cs.onSurfaceVariant),
             ]),
             const SizedBox(height: 18),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -255,7 +417,9 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                 onChanged: (speed) {
                   if (speed == null) return;
                   setState(() => _speed = speed);
-                  _player.setSpeed(speed);
+                  unawaited(_player.setSpeed(speed).catchError((error) {
+                    debugPrint('Could not change playback speed: $error');
+                  }));
                 },
               ),
             ]),
@@ -279,7 +443,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                   title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.vazirmatn(fontSize: 11, fontWeight: active ? FontWeight.w900 : FontWeight.w600)),
                   trailing: Icon(active ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded, color: cs.primary),
-                  onTap: item.isDownloaded ? () => _playEpisode(index) : null,
+                  onTap: item.isDownloaded && !_isLoading ? () => _playEpisode(index) : null,
                 ),
               );
             }),

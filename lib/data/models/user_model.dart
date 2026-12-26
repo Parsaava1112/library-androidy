@@ -5,6 +5,7 @@ class UserModel {
   final String? role;
   final String? avatarSeed;
   final String? avatarStyle;
+  final String? avatarUrl;
   final String? bio;
   final String? themePreference;
 
@@ -15,6 +16,7 @@ class UserModel {
     this.role,
     this.avatarSeed,
     this.avatarStyle,
+    this.avatarUrl,
     this.bio,
     this.themePreference,
   });
@@ -26,6 +28,7 @@ class UserModel {
         'role': role,
         'avatar_seed': avatarSeed,
         'avatar_style': avatarStyle,
+        'avatar_url': avatarUrl,
         'bio': bio,
         'theme_preference': themePreference,
       };
@@ -37,6 +40,7 @@ class UserModel {
         role: map['role']?.toString(),
         avatarSeed: map['avatar_seed']?.toString(),
         avatarStyle: map['avatar_style']?.toString(),
+        avatarUrl: map['avatar_url']?.toString(),
         bio: map['bio']?.toString(),
         themePreference: map['theme_preference']?.toString(),
       );

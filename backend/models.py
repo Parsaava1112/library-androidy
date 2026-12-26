@@ -15,6 +15,7 @@ class User(db.Model):
     role = db.Column(db.String(20), nullable=False, default='user')
     avatar_seed = db.Column(db.String(100))
     avatar_style = db.Column(db.String(50))
+    avatar_url = db.Column(db.String(500))
     bio = db.Column(db.Text)
     theme_preference = db.Column(db.String(20))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -40,6 +41,7 @@ class User(db.Model):
             'role': self.role,
             'avatar_seed': self.avatar_seed,
             'avatar_style': self.avatar_style,
+            'avatar_url': self.avatar_url,
             'bio': self.bio,
             'theme_preference': self.theme_preference,
         }
@@ -84,8 +86,8 @@ class Book(db.Model):
             'author': self.author,
             'description': self.description,
             'has_extracted_text': bool(self.extracted_text),
-            'has_summary_pdf': bool(self.summary_pdf_path),
-            'summary_pdf_url': (f'/api/books/{self.id}/summary-pdf' if self.summary_pdf_path else None),
+            'has_summary_pdf': bool(self.summary_pdf_path) if self.type != 'audio' else False,
+            'summary_pdf_url': (f'/api/books/{self.id}/summary-pdf' if self.summary_pdf_path and self.type != 'audio' else None),
             'cover_url': self.cover_url,
             'file_url': self.file_url,
             'file_size': self.file_size,

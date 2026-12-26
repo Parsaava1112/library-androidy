@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -26,6 +27,15 @@ class ApiService {
       return url.substring(0, url.length - 4);
     }
     return url;
+  }
+
+  static String resolveFileUrl(String pathOrUrl) {
+    final value = pathOrUrl.trim();
+    if (value.isEmpty) return '';
+    final parsed = Uri.tryParse(value);
+    if (parsed != null && parsed.hasScheme) return value;
+    final path = value.startsWith('/') ? value : '/$value';
+    return '$fileBaseUrl$path';
   }
 
   static const Duration _timeout = Duration(seconds: 30);
@@ -891,6 +901,51 @@ class ApiService {
     }
   }
 
+  // ==================== آپلود تصویر پروفایل ====================
+
+  static Future<Map<String, dynamic>> uploadUserAvatar({
+    required int userId,
+    required String filePath,
+  }) async {
+    try {
+      final dio = Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 60),
+        sendTimeout: const Duration(seconds: 60),
+        headers: {
+          'Accept': 'application/json',
+          if (_authToken != null) 'Authorization': 'Bearer $_authToken',
+        },
+      ));
+      final form = FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          filePath,
+          filename: filePath.split(RegExp(r'[/\\]')).last,
+        ),
+      });
+      final response = await dio.post(
+        '$baseUrl/users/$userId/avatar',
+        data: form,
+      );
+      final payload = _responseMap(response.data);
+      final userData = payload['user'];
+      if (userData is Map) {
+        final updated = UserModel.fromMap(
+          userData.map((key, value) => MapEntry(key.toString(), value)),
+        );
+        await setCurrentUser(updated);
+        await DBHelper.updateUser(updated);
+      }
+      return {'success': true, 'user': payload['user']};
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      final message = data is Map ? data['error']?.toString() : null;
+      return {'success': false, 'error': message ?? 'آپلود تصویر ناموفق بود: ${e.message ?? 'خطای ارتباط'}'};
+    } catch (e) {
+      return {'success': false, 'error': 'آپلود تصویر ناموفق بود: $e'};
+    }
+  }
+
   // ==================== بروزرسانی پروفایل ====================
 
   static Future<Map<String, dynamic>> updateUserProfile({
@@ -899,6 +954,7 @@ class ApiService {
     String? bio,
     String? avatarSeed,
     String? avatarStyle,
+    String? avatarUrl,
     String? themePreference,
   }) async {
     try {
@@ -907,6 +963,7 @@ class ApiService {
       if (bio != null) body['bio'] = bio;
       if (avatarSeed != null) body['avatar_seed'] = avatarSeed;
       if (avatarStyle != null) body['avatar_style'] = avatarStyle;
+      if (avatarUrl != null) body['avatar_url'] = avatarUrl;
       if (themePreference != null) body['theme_preference'] = themePreference;
 
       final response = await _put('/users/$userId', body);

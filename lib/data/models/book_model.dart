@@ -64,7 +64,7 @@ class BookModel {
     this.downloadedAt,
   });
 
-  bool get hasSummaryPdf => summaryPdfUrl.trim().isNotEmpty;
+  bool get hasSummaryPdf => type != 'audio' && summaryPdfUrl.trim().isNotEmpty;
 
   String get readableSize {
     if (fileSize < 1024) return '$fileSize B';

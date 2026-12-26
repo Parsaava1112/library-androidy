@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -12,6 +13,7 @@ import '../../services/api_service.dart';
 import '../widgets/animated_background.dart';
 import '../widgets/dicebear_avatar.dart';
 import 'package:provider/provider.dart';
+import 'package:image_picker/image_picker.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -140,6 +142,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         DiceBearAvatar(
           seed: _user?.avatarSeed ?? _user?.username ?? 'shahid',
           style: _user?.avatarStyle ?? 'adventurer',
+          imageUrl: (_user?.avatarUrl?.trim().isNotEmpty ?? false)
+              ? ApiService.resolveFileUrl(_user!.avatarUrl!)
+              : null,
           size: 130,
           onTap: _showAvatarPicker,
         ).animate().scale(duration: 500.ms, curve: Curves.easeOutBack),
@@ -507,21 +512,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (context) => _AvatarPickerSheet(
         currentSeed: _user?.avatarSeed ?? _user?.username ?? 'shahid',
         currentStyle: _user?.avatarStyle ?? 'adventurer',
-        onSave: (seed, style) async {
-          if (_user == null) return;
-          final updated = UserModel(
-            id: _user!.id,
-            name: _user!.name,
-            username: _user!.username,
-            role: _user!.role,
-            avatarSeed: seed,
-            avatarStyle: style,
-            bio: _user!.bio,
-            themePreference: _user!.themePreference,
-          );
-          await DBHelper.updateUser(updated);
-          await ApiService.setCurrentUser(updated);
-          if (mounted) setState(() => _user = updated);
+        currentImageUrl: (_user?.avatarUrl?.trim().isNotEmpty ?? false)
+            ? ApiService.resolveFileUrl(_user!.avatarUrl!)
+            : null,
+        onSave: (seed, style, imagePath, clearUploadedImage) async {
+          final user = _user;
+          if (user?.id == null) return false;
+
+          Map<String, dynamic> result;
+          if (imagePath != null) {
+            result = await ApiService.uploadUserAvatar(
+              userId: user!.id!,
+              filePath: imagePath,
+            );
+          } else {
+            result = await ApiService.updateUserProfile(
+              userId: user!.id!,
+              avatarSeed: seed,
+              avatarStyle: style,
+              avatarUrl: clearUploadedImage ? '' : null,
+            );
+          }
+
+          if (result['success'] == true) {
+            final refreshed = await ApiService.getCurrentUser();
+            if (mounted && refreshed != null) {
+              setState(() => _user = refreshed);
+            }
+            return true;
+          } else {
+            if (mounted) {
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    result['error']?.toString() ?? 'ذخیره آواتار انجام نشد.',
+                    style: GoogleFonts.vazirmatn(),
+                  ),
+                ),
+              );
+            }
+            return false;
+          }
         },
       ),
     );
@@ -533,11 +564,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
 class _AvatarPickerSheet extends StatefulWidget {
   final String currentSeed;
   final String currentStyle;
-  final Function(String seed, String style) onSave;
+  final String? currentImageUrl;
+  final Future<bool> Function(
+    String seed,
+    String style,
+    String? imagePath,
+    bool clearUploadedImage,
+  ) onSave;
 
   const _AvatarPickerSheet({
     required this.currentSeed,
     required this.currentStyle,
+    required this.currentImageUrl,
     required this.onSave,
   });
 
@@ -548,19 +586,93 @@ class _AvatarPickerSheet extends StatefulWidget {
 class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
   late String _style;
   late String _seed;
+  String? _pickedImagePath;
+  late bool _useUploadedImage;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _style = widget.currentStyle;
     _seed = widget.currentSeed;
+    _useUploadedImage = widget.currentImageUrl != null;
+  }
+
+  Future<void> _pickFromGallery() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 86,
+        maxWidth: 1200,
+        maxHeight: 1200,
+      );
+      if (picked == null || !mounted) return;
+      setState(() {
+        _pickedImagePath = picked.path;
+        _useUploadedImage = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('باز کردن گالری ناموفق بود: $error',
+              style: GoogleFonts.vazirmatn()),
+        ),
+      );
+    }
+  }
+
+  Widget _preview(double size) {
+    if (_pickedImagePath != null) {
+      return ClipOval(
+        child: Image.file(
+          File(_pickedImagePath!),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Icon(Icons.person, size: size * .6),
+        ),
+      );
+    }
+    if (_useUploadedImage && widget.currentImageUrl != null) {
+      return ClipOval(
+        child: Image.network(
+          widget.currentImageUrl!,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => DiceBearAvatar(
+            seed: _seed,
+            style: _style,
+            size: size,
+          ),
+        ),
+      );
+    }
+    return DiceBearAvatar(seed: _seed, style: _style, size: size);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final saved = await widget.onSave(
+        _seed,
+        _style,
+        _pickedImagePath,
+        !_useUploadedImage && widget.currentImageUrl != null,
+      );
+      if (saved && mounted) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
+      height: MediaQuery.of(context).size.height * 0.82,
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -577,7 +689,7 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
             child: Row(
               children: [
                 Text(
@@ -590,25 +702,63 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
                 ),
                 const Spacer(),
                 TextButton(
-                  onPressed: () {
-                    widget.onSave(_seed, _style);
-                    Navigator.pop(context);
-                  },
-                  child: Text(
-                    'ذخیره',
-                    style: GoogleFonts.vazirmatn(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
+                  onPressed: _saving ? null : _save,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          'ذخیره',
+                          style: GoogleFonts.vazirmatn(
+                            fontWeight: FontWeight.bold,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
                 ),
               ],
             ),
           ),
-          // Preview
-          DiceBearAvatar(seed: _seed, style: _style, size: 100),
-          const SizedBox(height: 20),
-          // Style selector
+          _preview(100),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _pickFromGallery,
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: Text('انتخاب از گالری', style: GoogleFonts.vazirmatn()),
+                ),
+                if (_useUploadedImage)
+                  TextButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () => setState(() {
+                              _useUploadedImage = false;
+                              _pickedImagePath = null;
+                            }),
+                    icon: const Icon(Icons.face_retouching_natural),
+                    label: Text('آواتارهای آماده', style: GoogleFonts.vazirmatn()),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Text(
+              'یا یکی از آواتارهای آماده را انتخاب کنید',
+              style: GoogleFonts.vazirmatn(
+                fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
           Expanded(
             child: GridView.builder(
               padding: const EdgeInsets.all(16),
@@ -619,13 +769,17 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
               ),
               itemCount: DiceBearAvatar.availableStyles.length,
               itemBuilder: (context, i) {
-                final s = DiceBearAvatar.availableStyles[i];
-                final active = s == _style;
+                final style = DiceBearAvatar.availableStyles[i];
+                final active = !_useUploadedImage && style == _style;
                 return GestureDetector(
-                  onTap: () => setState(() {
-                    _style = s;
-                    _seed = DateTime.now().millisecondsSinceEpoch.toString();
-                  }),
+                  onTap: _saving
+                      ? null
+                      : () => setState(() {
+                            _style = style;
+                            _seed = DateTime.now().millisecondsSinceEpoch.toString();
+                            _useUploadedImage = false;
+                            _pickedImagePath = null;
+                          }),
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(16),
@@ -641,7 +795,7 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
                     ),
                     child: DiceBearAvatar(
                       seed: _seed,
-                      style: s,
+                      style: style,
                       size: 60,
                       withBorder: false,
                     ),

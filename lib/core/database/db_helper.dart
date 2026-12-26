@@ -10,7 +10,7 @@ import '../../data/models/audio_episode_model.dart';
 class DBHelper {
   static Database? _database;
   static const String _dbName = 'shahid_library.db';
-  static const int _dbVersion = 9;
+  static const int _dbVersion = 10;
 
   // ==================== راه‌اندازی ====================
 
@@ -46,6 +46,7 @@ class DBHelper {
         role TEXT,
         avatar_seed TEXT,
         avatar_style TEXT,
+        avatar_url TEXT,
         bio TEXT,
         theme_preference TEXT,
         created_at TEXT
@@ -258,6 +259,7 @@ class DBHelper {
           role TEXT,
           avatar_seed TEXT,
           avatar_style TEXT,
+          avatar_url TEXT,
           bio TEXT,
           theme_preference TEXT,
           created_at TEXT
@@ -319,6 +321,14 @@ class DBHelper {
         await db.execute("ALTER TABLE audio_episodes ADD COLUMN file_extension TEXT DEFAULT 'mp3'");
       } catch (_) {
         // Fresh databases already include this column in onCreate.
+      }
+    }
+
+    if (oldVersion < 10) {
+      try {
+        await db.execute('ALTER TABLE users ADD COLUMN avatar_url TEXT');
+      } catch (_) {
+        // The column may already exist in a database created by a newer build.
       }
     }
   }

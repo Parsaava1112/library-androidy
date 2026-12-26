@@ -219,8 +219,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                   _buildInfoRow(theme),
                   const SizedBox(height: 24),
                   _buildDescription(theme),
-                  const SizedBox(height: 18),
-                  _buildAiActions(theme),
+                  if (_book.type != 'audio') ...[
+                    const SizedBox(height: 18),
+                    _buildAiActions(theme),
+                  ],
                   const SizedBox(height: 24),
                   _buildActionButtons(theme),
                   const SizedBox(height: 24),
@@ -422,6 +424,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   int? get _aiBookId => _book.serverId ?? _book.id;
 
   Future<void> _openBookSummary() async {
+    if (_book.type == 'audio') return;
     final id = _aiBookId;
     if (id == null || _aiBusy) return;
 

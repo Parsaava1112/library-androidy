@@ -47,13 +47,16 @@ class DownloadService {
       final savePath =
           '${dir.path}/episode_${episode.serverId}.${episode.fileExtension}';
       final existing = File(savePath);
-      if (await existing.exists() && await existing.length() > 0) {
+      if (await existing.exists() &&
+          await existing.length() > 0 &&
+          await _hasValidAudioSignature(existing, episode.fileExtension)) {
         await DBHelper.updateAudioEpisodeDownload(episodeId, savePath);
         _episodeProgress[episodeId] = 1;
         onProgress?.call(1);
         return savePath;
       }
 
+      // Remove partial, truncated, or HTML/JSON error responses saved as audio.
       if (await existing.exists()) await existing.delete();
       final dio = Dio(BaseOptions(
         connectTimeout: const Duration(seconds: 30),
@@ -84,6 +87,10 @@ class DownloadService {
       if (!await existing.exists() || await existing.length() == 0) {
         throw Exception('فایل صوتی دریافت‌شده خالی است.');
       }
+      if (!await _hasValidAudioSignature(existing, episode.fileExtension)) {
+        await existing.delete();
+        throw Exception('محتوای فایل با فرمت صوتی اعلام‌شده مطابقت ندارد.');
+      }
 
       await DBHelper.updateAudioEpisodeDownload(episodeId, savePath);
       _episodeProgress[episodeId] = 1;
@@ -95,6 +102,49 @@ class DownloadService {
       return null;
     } finally {
       _episodeDownloading[episodeId] = false;
+    }
+  }
+
+  /// Returns true only for a complete local audio file with a matching
+  /// container/header signature. This is also used to detect stale DB paths.
+  Future<bool> isValidAudioFile(String filePath, String extension) async {
+    final path = filePath.trim();
+    if (path.isEmpty) return false;
+    final file = File(path);
+    try {
+      if (!await file.exists() || await file.length() < 16) return false;
+      return await _hasValidAudioSignature(file, extension);
+    } catch (error) {
+      debugPrint('Audio file validation failed: $error');
+      return false;
+    }
+  }
+
+  Future<bool> _hasValidAudioSignature(File file, String extension) async {
+    RandomAccessFile? handle;
+    try {
+      handle = await file.open(mode: FileMode.read);
+      final bytes = await handle.read(16);
+      final ext = extension.toLowerCase().replaceFirst('.', '');
+      if (ext == 'mp3') {
+        return (bytes.length >= 3 &&
+                bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) ||
+            (bytes.length >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0);
+      }
+      if (ext == 'wav') {
+        return bytes.length >= 12 &&
+            String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
+            String.fromCharCodes(bytes.sublist(8, 12)) == 'WAVE';
+      }
+      if (ext == 'ogg') {
+        return bytes.length >= 4 && String.fromCharCodes(bytes.sublist(0, 4)) == 'OggS';
+      }
+      return false;
+    } catch (error) {
+      debugPrint('Audio signature check failed: $error');
+      return false;
+    } finally {
+      await handle?.close();
     }
   }
 

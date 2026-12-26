@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101a32">
+  <title>پنل کتابدار | کتابخانه شهید بهشتی</title>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
+    :root{--bg:#0b1224;--panel:#121d34;--panel2:#172541;--line:#ffffff18;--txt:#edf3ff;--muted:#9eafca;--mint:#6be0c8;--blue:#85a9ff;--red:#ff8c9a;--gold:#ffcf77}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 10% 0,#29487966,transparent 32%),radial-gradient(circle at 95% 35%,#0d78634d,transparent 30%),var(--bg);color:var(--txt);font-family:Vazirmatn,Tahoma,sans-serif}
+    .wrap{width:min(1440px,calc(100% - 36px));margin:auto}.top{position:sticky;top:0;z-index:5;background:#0b1224df;border-bottom:1px solid var(--line);backdrop-filter:blur(18px)}.topin{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:14px}.brand{display:flex;gap:12px;align-items:center}.logo{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(135deg,var(--mint),var(--blue));color:#08203a;font-weight:900;font-size:23px}.brand strong{display:block;font-size:15px}.brand small{display:block;color:var(--muted);font-size:11px}.logout{border:1px solid var(--line);background:#ffffff08;color:var(--txt);border-radius:11px;padding:9px 16px;font:inherit;cursor:pointer}
+    main{padding:30px 0 70px}.welcome{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:20px}.welcome h1{font-size:25px;margin:0 0 5px}.welcome p{margin:0;color:var(--muted);font-size:13px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0 28px}.stat{padding:18px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#172744,#111c32);box-shadow:0 12px 30px #0002}.stat span{color:var(--muted);font-size:12px}.stat strong{display:block;margin-top:8px;font-size:26px;direction:ltr;text-align:right}.section{border:1px solid var(--line);border-radius:20px;background:#121d34eF;overflow:hidden;margin:20px 0}.section-head{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}.section-head h2{margin:0;font-size:17px}.section-head small{color:var(--muted)}.section-body{padding:20px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}.formbox{padding:18px;border:1px solid var(--line);border-radius:16px;background:#0d172b}.formbox h3{margin:0 0 15px;font-size:15px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{margin-bottom:12px}.field.full{grid-column:1/-1}.field label{display:block;color:#b9c8df;font-size:12px;margin-bottom:6px}.field input,.field select,.field textarea{width:100%;background:#091326;border:1px solid #ffffff20;color:var(--txt);border-radius:10px;padding:11px 12px;font:inherit;font-size:13px}.field textarea{min-height:76px;resize:vertical}.field input[type=file]{padding:9px}.hint{color:var(--muted);font-size:11px;line-height:1.8}.btn{border:0;border-radius:11px;padding:11px 16px;background:linear-gradient(110deg,var(--mint),var(--blue));color:#08203a;font:700 13px Vazirmatn;cursor:pointer}.btn.small{padding:7px 12px;font-size:11px}.flash{padding:12px 15px;border-radius:12px;margin:10px 0;font-size:13px}.flash.success{background:#124d45;color:#a8ffdf}.flash.error{background:#5e2634;color:#ffdce2}
+    .tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:800px}th,td{text-align:right;padding:13px 15px;border-bottom:1px solid var(--line);font-size:12px;vertical-align:top}th{color:#9eafca;background:#0d172b;font-weight:600;white-space:nowrap}td strong{font-size:13px}td small{display:block;color:var(--muted);margin-top:3px}.time{direction:ltr;unicode-bidi:plaintext;font-weight:700;color:var(--mint)}details{margin-top:7px}summary{cursor:pointer;color:var(--blue);font-size:11px}details ul{margin:8px 0;padding-right:18px;color:#b8c8df;line-height:2}details li{font-size:11px}.badge{display:inline-block;padding:3px 8px;border-radius:99px;background:#ffffff10;color:#c5d5ef;font-size:10px}.books{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.book{padding:15px;border:1px solid var(--line);border-radius:14px;background:#0d172b}.book h4{margin:0 0 5px;font-size:13px}.book p{margin:0 0 10px;color:var(--muted);font-size:11px}.empty{color:var(--muted);font-size:12px;padding:20px;text-align:center}
+    @media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.books{grid-template-columns:1fr}}@media(max-width:560px){.wrap{width:min(100% - 22px,1440px)}.cards{gap:8px}.stat{padding:13px}.stat strong{font-size:21px}.welcome{align-items:start;flex-direction:column}.section-body{padding:12px}.formgrid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header class="top"><div class="wrap topin">
+  <div class="brand"><div class="logo">ب</div><div><strong>پنل مدیریت کتابخانه</strong><small>خوش آمدید، {{ admin_username }}</small></div></div>
+  <form method="post" action="{{ url_for('admin_logout') }}"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><button class="logout" type="submit">خروج امن</button></form>
+</div></header>
+<main class="wrap">
+  <div class="welcome"><div><h1>داشبورد کتابدار</h1><p>مدیریت کاربران، بررسی زمان مطالعه و افزودن کتاب‌های فارسی و انگلیسی</p></div><span class="badge">مدیریت فعال</span></div>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
+  <section class="cards">
+    <div class="stat"><span>کل کاربران</span><strong>{{ user_count }}</strong></div>
+    <div class="stat"><span>کتاب‌های منتشرشده</span><strong>{{ book_count }}</strong></div>
+    <div class="stat"><span>مجموع زمان مطالعه / شنیدن</span><strong>{{ (total_seconds // 3600) }}:{{ '%02d'|format((total_seconds // 60) % 60) }}</strong></div>
+    <div class="stat"><span>میانگین زمان برای هر کاربر</span><strong>{{ ((total_seconds // user_count) // 3600) if user_count else 0 }}:{{ '%02d'|format((((total_seconds // user_count) // 60) % 60) if user_count else 0) }}</strong></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>افزودن کتاب جدید</h2><small>کتاب متنی PDF یا کتاب صوتی چندقسمتی</small></div>
+    <div class="section-body">
+      <div class="grid2">
+        <form class="formbox" method="post" action="{{ url_for('admin_create_book') }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="book_type" value="pdf">
+          <h3>افزودن کتاب متنی</h3>
+          <div class="formgrid">
+            <div class="field full"><label>عنوان کتاب *</label><input name="title" required maxlength="200"></div>
+            <div class="field"><label>نویسنده</label><input name="author"></div>
+            <div class="field"><label>دسته‌بندی</label><input name="category" placeholder="داستان، علمی، ..."></div>
+            <div class="field"><label>زبان</label><select name="language"><option value="fa">فارسی</option><option value="en">انگلیسی</option></select></div>
+            <div class="field"><label>سطح زبان (اختیاری)</label><select name="level"><option value="">بدون سطح</option><option value="beginner">Beginner</option><option value="elementary">Elementary</option><option value="intermediate">Intermediate</option><option value="upper">Upper-Intermediate</option><option value="advanced">Advanced</option></select></div>
+            <div class="field full"><label>توضیحات</label><textarea name="description"></textarea></div>
+            <div class="field full"><label>فایل کتاب PDF *</label><input type="file" name="book_file" accept=".pdf,application/pdf" required></div>
+            <div class="field full"><label>تصویر جلد (اختیاری)</label><input type="file" name="cover" accept="image/png,image/jpeg,image/webp"></div>
+            <div class="field full"><label>PDF خلاصه (اختیاری)</label><input type="file" name="summary_file" accept=".pdf,application/pdf"><div class="hint">خلاصه فقط برای کتاب متنی است؛ کتاب صوتی به خلاصه نیاز ندارد.</div></div>
+          </div>
+          <button class="btn" type="submit">ثبت کتاب متنی</button>
+        </form>
+
+        <form class="formbox" method="post" action="{{ url_for('admin_create_book') }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="book_type" value="audio">
+          <h3>افزودن کتاب صوتی</h3>
+          <div class="formgrid">
+            <div class="field full"><label>عنوان کتاب صوتی *</label><input name="title" required maxlength="200"></div>
+            <div class="field"><label>گوینده / نویسنده</label><input name="author"></div>
+            <div class="field"><label>دسته‌بندی</label><input name="category" value="کتاب صوتی"></div>
+            <div class="field"><label>زبان</label><select name="language"><option value="fa">فارسی</option><option value="en">انگلیسی</option></select></div>
+            <div class="field"><label>سطح زبان (اختیاری)</label><select name="level"><option value="">بدون سطح</option><option value="beginner">Beginner</option><option value="elementary">Elementary</option><option value="intermediate">Intermediate</option><option value="upper">Upper-Intermediate</option><option value="advanced">Advanced</option></select></div>
+            <div class="field full"><label>توضیحات</label><textarea name="description"></textarea></div>
+            <div class="field full"><label>فایل‌های صوتی قسمت‌ها *</label><input type="file" name="audio_files" accept=".mp3,.wav,.ogg,audio/*" multiple required><div class="hint">فایل‌ها به ترتیب انتخاب‌شده به‌عنوان قسمت ۱، ۲ و ... ثبت می‌شوند. فرمت‌های MP3، WAV و OGG پشتیبانی می‌شوند.</div></div>
+            <div class="field full"><label>تصویر جلد (اختیاری)</label><input type="file" name="cover" accept="image/png,image/jpeg,image/webp"></div>
+          </div>
+          <button class="btn" type="submit">ثبت کتاب صوتی و قسمت‌ها</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>کاربران و میزان کتاب‌خوانی</h2><small>{{ user_count }} حساب کاربری</small></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>کاربر</th><th>نام کاربری</th><th>زمان کل مطالعه / شنیدن</th><th>آخرین فعالیت</th><th>جزئیات</th></tr></thead>
+      <tbody>
+      {% for row in users %}
+        <tr>
+          <td><strong>{{ row.user.name }}</strong><small>شناسه: {{ row.user.id }}</small></td>
+          <td>{{ row.user.username }}</td>
+          <td><span class="time">{{ row.total_seconds // 3600 }}:{{ '%02d'|format((row.total_seconds // 60) % 60) }}</span><small>{{ row.total_seconds // 60 }} دقیقه</small></td>
+          <td>{{ row.last_activity.strftime('%Y-%m-%d %H:%M') if row.last_activity else 'هنوز فعالیتی ثبت نشده' }}</td>
+          <td>
+            <details><summary>نمایش سوابق مطالعه</summary>
+              <ul>{% for item in row.activities %}<li>{{ item.title }} — {{ item.seconds // 60 }} دقیقه</li>{% else %}<li>هنوز زمان مطالعه ثبت نشده است.</li>{% endfor %}</ul>
+            </details>
+            <details><summary>پیشرفت کتاب‌ها</summary>
+              <ul>{% for item in row.progress %}<li>{{ item.title }} — {% if item.is_completed %}تکمیل‌شده{% else %}صفحه {{ item.current_page }} از {{ item.total_pages or 'نامشخص' }}{% endif %}</li>{% else %}<li>پیشرفتی ثبت نشده است.</li>{% endfor %}</ul>
+            </details>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="empty">هنوز کاربری ثبت‌نام نکرده است.</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>کتاب‌های ثبت‌شده</h2><small>{{ book_count }} عنوان</small></div>
+    <div class="section-body">
+      {% if books %}<div class="books">
+        {% for book in books %}
+          <article class="book">
+            <h4>{{ book.title }}</h4>
+            <p>{{ book.author or 'نویسنده ثبت نشده' }} · <span class="badge">{{ 'صوتی' if book.type == 'audio' else 'متنی' }}</span> <span class="badge">{{ 'English' if book.language == 'en' else 'فارسی' }}</span></p>
+            {% if book.type == 'audio' %}
+              <p>{{ book.audio_episodes|length }} قسمت صوتی · بدون نیاز به خلاصه</p>
+            {% else %}
+              <p>{% if book.summary_pdf_path %}خلاصه PDF موجود است{% else %}خلاصه‌ای ثبت نشده است{% endif %}</p>
+              <form method="post" action="{{ url_for('admin_upload_summary', book_id=book.id) }}" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
+                <div class="field"><label>افزودن / جایگزینی خلاصه PDF</label><input type="file" name="summary_file" accept=".pdf,application/pdf" required></div>
+                <button class="btn small" type="submit">ثبت خلاصه</button>
+              </form>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>{% else %}<div class="empty">هنوز کتابی ثبت نشده است.</div>{% endif %}
+    </div>
+  </section>
+</main>
+</body>
+</html>

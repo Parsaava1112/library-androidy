@@ -34,7 +34,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<PlayerState>? _stateSub;
   StreamSubscription<ProcessingState>? _processingSub;
-  StreamSubscription<PlayerException>? _errorSub;
+  StreamSubscription<PlaybackEvent>? _errorSub;
   Timer? _listenFlushTimer;
   DateTime? _playSegmentStartedAt;
   int _pendingListenSeconds = 0;
@@ -77,7 +77,19 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
         }
       }
     });
-    _errorSub = _player.errorStream.listen(_handlePlayerError);
+    // just_audio 0.9.x reports playback failures through playbackEventStream.onError.
+    // errorStream was introduced in just_audio 0.10.0, so using it here breaks
+    // builds that resolve the project's current 0.9.46 dependency.
+    _errorSub = _player.playbackEventStream.listen(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (error is PlayerException) {
+          _handlePlayerError(error);
+          return;
+        }
+        _handleUnknownPlayerError(error, stackTrace);
+      },
+    );
     unawaited(_configureAndLoad());
   }
 
@@ -152,6 +164,22 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     final message = error.message?.trim().isNotEmpty == true
         ? error.message!
         : 'فایل صوتی قابل پخش نیست.';
+    setState(() {
+      _playbackError = message;
+      _isPlaying = false;
+      _isLoading = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('خطای پخش: $message', style: GoogleFonts.vazirmatn())),
+    );
+  }
+
+  void _handleUnknownPlayerError(Object error, StackTrace stackTrace) {
+    debugPrint('Unexpected audio stream error: $error\n$stackTrace');
+    if (!mounted || _closing) return;
+    final message = error.toString().trim().isEmpty
+        ? 'خطای پیش‌بینی‌نشده‌ای هنگام پخش رخ داد.'
+        : error.toString();
     setState(() {
       _playbackError = message;
       _isPlaying = false;
